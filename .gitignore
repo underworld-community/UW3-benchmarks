@@ -30,3 +30,7 @@ __pycache__/
 output/
 darcy-profile.csv
 darcy-profile.svg
+diffusion-profile.csv
+diffusion-profile.svg
+groundwater-heat.csv
+groundwater-heat.svg

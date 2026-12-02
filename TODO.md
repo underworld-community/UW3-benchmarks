@@ -33,7 +33,7 @@ UW3-benchmarks/
     └── workflows/
 ```
 
-**Progress.** Darcy and SolCx are migrated and have passing local numerical checks on v3.2.0. The Darcy demo also passes its command-line check. Stable, Development, and custom-revision workflows are piloted for the two cases. Hosted runs, fork approval behavior, and badges still need verification.
+**Progress.** Darcy, SolCx, diffusion, groundwater and heat, and sinking block have passing local numerical checks on v3.2.0. The ASPECT-geometry sinking block has an independent Fourier reference. A direct ASPECT run is pending. The Darcy demo also passes its command-line check. Stable, Development, and custom-revision workflows are piloted for the two cases. Hosted runs, fork approval behavior, and badges still need verification.
 
 ## 1. Inventory, organize, and migrate
 

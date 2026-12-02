@@ -18,6 +18,8 @@ python -c 'import underworld3 as uw; print(uw.__version__, uw.__file__)'
 
 Choose the **Runtime** environment and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to your benchmark checkout and follow the demo commands. The release source commit is `561e3829398744a77f6b6c3a78f25437f88eba80`. Record it alongside the environment when reporting a result. See the [run guide](docs/advanced/running-benchmarks.md) for macOS linker troubleshooting and MPI guidance. The repository's Dockerfile still describes the legacy 0.9 environment.
 
+For the container alternative, build the repository image with `docker build -t uw3-benchmarks .` and open JupyterLab with `docker run --rm -p 127.0.0.1:8888:8888 uw3-benchmarks`. Follow the token URL printed by Jupyter. The Dockerfile uses the upstream v3.2.0 image.
+
 ### Benchmark catalog
 
 **Migrated** cases have a case directory and numerical pytest checks. See the case README for coverage and tested configurations. **Pending** cases link to the original scripts and have no v3.2.0 validation claim. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
@@ -25,8 +27,8 @@ Choose the **Runtime** environment and answer **No** to adaptive mesh refinement
 | Physics | Benchmark | Geometry | Reference or comparison | Status |
 | --- | --- | --- | --- | --- |
 | Porous flow | [1D layered Darcy flow](benchmarks/darcy-1d/) | Cartesian; 1D profile in 2D | Piecewise analytical pressure | Migrated |
-| Porous flow and heat transport | [Groundwater and thermal coupling](Working/Cartesian/Ex_GW%2Btemp_Coupling_benchmark.py) | Cartesian | Hydraulic and thermal fields; reference to establish | Pending |
-| Heat transport | [Transient diffusion](Working/Cartesian/Ex_Diffusion_benchmark.py) | Cartesian | Independent 1D numerical solution | Pending |
+| Porous flow and heat transport | [Groundwater and thermal coupling](benchmarks/groundwater-heat/) | Cartesian | Analytical Darcy flux and uniform-column temperature | Migrated |
+| Heat transport | [Transient diffusion](benchmarks/diffusion/) | Cartesian | Analytical sine-series temperature profile | Migrated |
 | Heat transport | [Advecting hot pipe](Working/Cartesian/Ex_AdvDiff-hot_pipe.py) | Cartesian | Independent numerical 1D transport profile | Pending |
 | Heat transport | [Rotating cone](Working/Cartesian/Ex_AdvDiff_rotatingCone.py) | Cartesian | Tracer or temperature profile after rotation | Pending |
 | Thermal convection | [Blankenbach SLCN convection](Working/Cartesian/Ex_ConvectionSLCN_Cartesian_benchmark.py) | Cartesian | Blankenbach et al.; Nusselt number and velocities | Pending |
@@ -37,7 +39,7 @@ Choose the **Runtime** environment and answer **No** to adaptive mesh refinement
 | Thermal convection | [Free-slip boundary experiment](WIP/Annulus/Ex_Convection_FS_Boundary.py) | Annulus | Convection and boundary diagnostics; reference to establish | Experimental |
 | Stokes flow | [SolCx](benchmarks/solcx/) | Cartesian | Analytical SolCx velocity and pressure | Migrated |
 | Stokes flow | [Stokes sinker](Working/Cartesian/Ex_Stokes_Sinker_benchmark.py) | Cartesian | Analytical sinking speed | Pending |
-| Stokes flow | [Sinking block](Working/Cartesian/Ex_stokes_sinkingBlock_benchmark.py) | Cartesian | Gerya and Yuen; planned comparison with ASPECT | Pending |
+| Stokes flow | [Sinking block](benchmarks/sinking-block/) | Cartesian | Independent Fourier reference for legacy and ASPECT geometry | Migrated; direct ASPECT run pending |
 | Ice flow | [Ice sheet experiment B](Working/Cartesian/Ex_ice_BM-sachau_expB_2D.py) | Cartesian | Sachau et al.; surface velocity profile | Pending |
 | Deformation | [Slab detachment](Working/Cartesian/Ex_NL_Viscous_slabDetachment.py) | Cartesian | Schmalholz and Glerum et al.; neck width over time | Pending |
 | Deformation | [Spiegelman notch localization](Working/Cartesian/Ex_VP_Spiegelman_Benchmark.py) | Cartesian; Gmsh | Spiegelman et al. and Fraters et al.; strain localization | Pending |
