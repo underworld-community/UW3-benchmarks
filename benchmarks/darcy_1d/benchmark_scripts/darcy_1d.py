@@ -35,17 +35,29 @@ import underworld3 as uw
 # Choose `swarm` to represent the same two layers with particle indices.
 
 # +
-resolution = 20
-mesh_type = "simplex"
-permeability_field = "piecewise"
-gravity = 0.0
-show_plot = False  # Show the optional PyVista views on one rank.
-
-left, right = -1.0, 0.0
-bottom, top = -1.0, 0.0
-interface = -0.25
-k_lower, k_upper = 1.0e-4, 1.0
-pressure_drop = 0.5  # Pressure is zero at the top.
+params = uw.Params(
+    uw_resolution=20,
+    uw_mesh="simplex",
+    uw_permeability="piecewise",
+    uw_gravity=0.0,
+    uw_show_plot=False,  # Show the optional PyVista views on one rank.
+    uw_left=-1.0,
+    uw_right=0.0,
+    uw_bottom=-1.0,
+    uw_top=0.0,
+    uw_interface=-0.25,
+    uw_k_lower=1.0e-4,
+    uw_k_upper=1.0,
+    uw_pressure_drop=0.5,  # Pressure is zero at the top.
+)
+resolution, mesh_type = params.uw_resolution, params.uw_mesh
+permeability_field, gravity = params.uw_permeability, params.uw_gravity
+show_plot = params.uw_show_plot
+left, right = params.uw_left, params.uw_right
+bottom, top = params.uw_bottom, params.uw_top
+interface = params.uw_interface
+k_lower, k_upper = params.uw_k_lower, params.uw_k_upper
+pressure_drop = params.uw_pressure_drop
 # -
 
 # + tags=["active-py"]
@@ -70,11 +82,19 @@ if __name__ == "__main__":
         help="Optional CSV export of the centerline profile",
     )
     parser.add_argument("--figure", type=Path, default=None if legacy else figure_path)
-    args = parser.parse_args()
+    # uw.Params reads PETSc-style flags directly from the command line.
+    args, petsc_args = parser.parse_known_args()
+    unknown_options = [option for option in petsc_args if option.startswith("--")]
+    if unknown_options:
+        parser.error(f"unrecognized arguments: {' '.join(unknown_options)}")
     if args.resolution < 4:
         parser.error("--resolution must be at least 4")
     if not math.isfinite(args.gravity):
         parser.error("--gravity must be finite")
+    if args.mesh not in ("simplex", "quad"):
+        parser.error("mesh must be simplex or quad")
+    if args.permeability not in ("piecewise", "swarm"):
+        parser.error("permeability must be piecewise or swarm")
     resolution, mesh_type = args.resolution, args.mesh
     permeability_field, gravity = args.permeability, args.gravity
     show_plot, csv_path, figure_path = args.show_plot, args.output, args.figure

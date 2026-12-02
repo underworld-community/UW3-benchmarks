@@ -19,10 +19,12 @@ python -m pytest -q benchmarks/darcy_1d/tests/serial
 ```
 
 Edit the notebook's **Choose the benchmark inputs** cell to change the mesh
-type, resolution, and gravity. From the command line, use `--mesh`,
-`--resolution`, and `--gravity`. This case requires no input datasets.
+type, resolution, and gravity through `uw.Params`. From the command line,
+use PETSc-style options such as `-uw_mesh quad -uw_resolution 20 -uw_gravity 1`
+or the existing `--mesh`, `--resolution`, and `--gravity` flags.
+This case requires no input datasets.
 The runner passes the profile in memory to `postprocessing/` and saves the
-comparison SVG in `output/figures/`. Set `show_plot = True` in the notebook or
+comparison SVG in `output/figures/`. Set `uw_show_plot=True` in the notebook or
 pass `--show-plot` for the optional single-rank PyVista views. Use
 `output/reports/` for local reports and PDFs. Generated files stay local.
 Do not commit or upload HDF5 output.
