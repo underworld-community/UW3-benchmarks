@@ -22,13 +22,16 @@ Edit the notebook's **Choose the benchmark inputs** cell to change the mesh
 type, resolution, and gravity. From the command line, use `--mesh`,
 `--resolution`, and `--gravity`. This case requires no input datasets.
 The runner passes the profile in memory to `postprocessing/` and saves the
-comparison SVG in `output/figures/`. Use `output/reports/` for local reports
-and PDFs. Generated files stay local. Do not commit or upload HDF5 output.
+comparison SVG in `output/figures/`. Set `show_plot = True` in the notebook or
+pass `--show-plot` for the optional single-rank PyVista views. Use
+`output/reports/` for local reports and PDFs. Generated files stay local.
+Do not commit or upload HDF5 output.
 
 The default triangular mesh has target cell size 0.05. The serial pressure test
 uses an absolute tolerance of 0.01. The flux test uses an interface-aligned
 20-by-20 quad mesh and checks the interior flux in each layer to 1% relative
-error. The experimental particle-based case is available with `--permeability swarm`.
+error, with and without gravity. The pressure test covers both the coordinate-based
+and particle-based variants. To run the latter, pass `--permeability swarm`.
 
 The [original launcher](../../Working/Cartesian/Ex_Darcy_1D_benchmark.py)
 accepts its existing command-line options. To export a local CSV from the

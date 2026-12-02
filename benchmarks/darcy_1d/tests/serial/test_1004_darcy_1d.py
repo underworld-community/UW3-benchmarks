@@ -7,20 +7,25 @@ import pytest
 pytestmark = pytest.mark.level_3
 
 
-MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "darcy_1d.py"
-solve = run_path(str(MODEL))["solve"]
+ROOT = Path(__file__).resolve().parents[4]
+run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_model"]
+SCRIPT = "benchmark_scripts/darcy_1d.py"
 
 
-def test_two_layer_darcy_pressure_matches_analytical_solution():
-    data = solve()
-    np.testing.assert_allclose(data[:, 1], data[:, 2], rtol=0, atol=1e-2)
+@pytest.mark.parametrize("permeability", ["piecewise", "swarm"])
+def test_two_layer_darcy_pressure_matches_analytical_solution(permeability, tmp_path):
+    args = ["--permeability", permeability, "--figure", str(tmp_path / "darcy.svg")]
+    data = run_model("darcy_1d", SCRIPT, args, tmp_path, ranks=1)
+    np.testing.assert_allclose(data["pressure"], data["exact_pressure"], rtol=0, atol=1e-2)
 
 
-def test_two_layer_darcy_flux_matches_analytical_solution():
-    data = solve(20, mesh_type="quad")
+@pytest.mark.parametrize("gravity", [0.0, 1.0])
+def test_two_layer_darcy_flux_matches_analytical_solution(gravity, tmp_path):
+    args = ["--mesh", "quad", "--gravity", str(gravity), "--figure", str(tmp_path / "darcy.svg")]
+    data = run_model("darcy_1d", SCRIPT, args, tmp_path, ranks=1)
     # The interface is aligned with this mesh. Evaluate away from the walls
     # and the interface to isolate the projected flow in each layer.
-    interior = ((data[:, 0] > -0.85) & (data[:, 0] < -0.45)) | (
-        (data[:, 0] > -0.17) & (data[:, 0] < -0.07)
-    )
-    np.testing.assert_allclose(data[interior, 3], data[interior, 4], rtol=0.01, atol=0)
+    y = data["y"]
+    interior = ((y > -0.85) & (y < -0.45)) | ((y > -0.17) & (y < -0.07))
+    np.testing.assert_allclose(data["vertical_flux"][interior],
+                               data["exact_vertical_flux"][interior], rtol=0.01, atol=0)

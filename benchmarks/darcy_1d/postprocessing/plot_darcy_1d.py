@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def plot_profile(profile, output):
+def plot_profile(profile, output, *, interface=-0.25):
     """Save a comparison from the array returned by the Darcy solver."""
     depth, pressure, exact_pressure, flux, exact_flux = profile.T
     figure, axes = plt.subplots(1, 2, figsize=(7, 4), sharey=True, layout="constrained")
@@ -16,7 +16,7 @@ def plot_profile(profile, output):
     ):
         ax.plot(reference, depth, color="#252525", linewidth=1.5, label="Analytical")
         ax.plot(simulated, depth, "--", color="#0072b2", linewidth=1.5, label="Underworld3")
-        ax.axhline(-0.25, color="#777777", linewidth=0.7)
+        ax.axhline(interface, color="#777777", linewidth=0.7)
         ax.set_xlabel(f"{label} (nondimensional)")
     axes[0].set_ylabel("Vertical coordinate y (nondimensional)")
     axes[0].legend(frameon=False)
