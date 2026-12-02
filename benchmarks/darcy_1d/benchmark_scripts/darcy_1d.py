@@ -32,7 +32,7 @@
 # __file__ = str(notebook_path)
 # -
 
-# ## Model and numerical setup
+# ## Choose the benchmark inputs
 
 # +
 """Pressure-driven Darcy flow through two horizontal layers."""
@@ -49,6 +49,9 @@ import underworld3 as uw
 
 
 CASE = Path(__file__).resolve().parents[1]
+BOTTOM, TOP = -1.0, 0.0
+INTERFACE, PRESSURE_DROP = -0.25, 0.5
+K_LOWER, K_UPPER = 1e-4, 1.0
 
 
 def read_inputs(path):
@@ -65,14 +68,24 @@ def read_inputs(path):
     if type(gravity) not in (int, float) or not math.isfinite(gravity):
         raise ValueError("gravity must be a finite number.")
     return settings
+# -
 
+# Choose `piecewise` to set permeability by position or `swarm` to carry the
+# two permeability values on particles. Edit the mesh and gravity in the TOML.
 
-def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex", gravity=0.0):
-    """Return sampled pressures and Darcy velocities and their exact references."""
-    bottom, top = -1.0, 0.0
-    interface, pressure_drop = -0.25, 0.5
-    k_lower, k_upper = 1e-4, 1.0
-    bounds = dict(minCoords=(-1.0, bottom), maxCoords=(0.0, top), qdegree=2)
+# + tags=["active-ipynb"]
+# settings = read_inputs(CASE / "model_inputs" / "darcy.toml")
+# permeability_field = "piecewise"
+# -
+
+# ## Set up the mesh and mesh variables
+#
+# Use quadratic pressure and linear velocity fields on the unit square.
+# A quad mesh at the default resolution aligns the layer interface with element edges.
+
+# +
+def setup_mesh(resolution, mesh_type):
+    bounds = dict(minCoords=(-1.0, BOTTOM), maxCoords=(0.0, TOP), qdegree=2)
     if mesh_type == "quad":
         mesh = uw.meshing.StructuredQuadBox(elementRes=(resolution, resolution), **bounds)
     else:
@@ -82,17 +95,22 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
 
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=2)
     velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
-    exact = uw.analytic.TwoLayerDarcy(
-        mesh,
-        k_lower=k_lower,
-        k_upper=k_upper,
-        interface=interface,
-        pressure_drop=pressure_drop,
-        gravity=gravity,
-        bottom=bottom,
-        top=top,
-    )
-    permeability = sympy.Piecewise((k_lower, mesh.X[1] < interface), (k_upper, True))
+    return mesh, pressure, velocity
+# -
+
+# + tags=["active-ipynb"]
+# mesh, pressure, velocity = setup_mesh(settings["resolution"], settings["mesh_type"])
+# mesh
+# -
+
+# ## Set the hydraulic conductivity
+#
+# The lower layer is four orders of magnitude less permeable than the upper layer.
+
+# +
+def set_permeability(mesh, permeability_field):
+    swarm = material = None
+    permeability = sympy.Piecewise((K_LOWER, mesh.X[1] < INTERFACE), (K_UPPER, True))
     if permeability_field == "swarm":
         swarm = uw.swarm.Swarm(mesh)
         material = uw.swarm.IndexSwarmVariable(
@@ -100,20 +118,69 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
         )
         swarm.populate(fill_param=2)
         with swarm.access(material):
-            material.data[:, 0] = (swarm.data[:, 1] >= interface).astype(int)
-        permeability = k_lower * material.sym[0] + k_upper * material.sym[1]
+            material.data[:, 0] = (swarm.data[:, 1] >= INTERFACE).astype(int)
+        permeability = K_LOWER * material.sym[0] + K_UPPER * material.sym[1]
+    return permeability, swarm, material
+# -
 
+# + tags=["active-ipynb"]
+# permeability, swarm, material = set_permeability(mesh, permeability_field)
+# permeability
+# -
+
+# ## Configure the Darcy equation and boundary conditions
+#
+# Set the pressure drop across the horizontal boundaries. The sides have zero
+# normal flux, and there is no volumetric source.
+
+# +
+def setup_darcy(mesh, pressure, velocity, permeability, gravity):
     darcy = uw.systems.SteadyStateDarcy(mesh, pressure, velocity)
     darcy.constitutive_model = uw.constitutive_models.DarcyFlowModel
     darcy.constitutive_model.Parameters.permeability = permeability
     darcy.constitutive_model.Parameters.s = sympy.Matrix([[0, -gravity]])
     darcy.f = 0.0
     darcy.add_dirichlet_bc(0.0, "Top")
-    darcy.add_dirichlet_bc(pressure_drop, "Bottom")
+    darcy.add_dirichlet_bc(PRESSURE_DROP, "Bottom")
     darcy.tolerance = 1e-8
-    darcy.solve()
+    return darcy
+# -
 
-    depth = np.linspace(bottom + 0.01, top - 0.01, 99)
+# + tags=["active-ipynb"]
+# darcy = setup_darcy(mesh, pressure, velocity, permeability, settings["gravity"])
+# -
+
+# ## Solve
+
+# + tags=["active-ipynb"]
+# darcy.solve()
+# -
+
+# ## Obtain the analytical solution
+#
+# The pressure is continuous at the interface. Continuity of vertical flux
+# determines the pressure gradient in each layer.
+
+# +
+def analytical_reference(mesh, gravity):
+    return uw.analytic.TwoLayerDarcy(
+        mesh, k_lower=K_LOWER, k_upper=K_UPPER, interface=INTERFACE,
+        pressure_drop=PRESSURE_DROP, gravity=gravity, bottom=BOTTOM, top=TOP,
+    )
+# -
+
+# + tags=["active-ipynb"]
+# reference = analytical_reference(mesh, settings["gravity"])
+# print(f"Analytical vertical flux: {float(reference.flux):.6g}")
+# -
+
+# ## Compare pressure and vertical flux
+#
+# Sample both solutions on the vertical centerline, just inside the pressure boundaries.
+
+# +
+def sample_profile(pressure, velocity, reference):
+    depth = np.linspace(BOTTOM + 0.01, TOP - 0.01, 99)
     points = np.column_stack((np.full_like(depth, -0.5), depth))
     numerical_pressure = np.asarray(
         uw.function.global_evaluate(pressure.sym[0], points)
@@ -121,25 +188,14 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
     vertical_flux = np.asarray(
         uw.function.global_evaluate(velocity.sym[1], points)
     ).reshape(-1)
-    exact_pressure = np.asarray(exact.evaluate("solution", points)).reshape(-1)
+    exact_pressure = np.asarray(reference.evaluate("solution", points)).reshape(-1)
     return np.column_stack(
-        (depth, numerical_pressure, exact_pressure, vertical_flux, np.full_like(depth, float(exact.flux)))
+        (depth, numerical_pressure, exact_pressure, vertical_flux, np.full_like(depth, float(reference.flux)))
     )
 # -
 
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # + tags=["active-ipynb"]
-# settings = read_inputs(CASE / 'model_inputs' / 'darcy.toml')
-# permeability_field = 'piecewise'
-# -
-
-# ## Run and inspect the benchmark
-
-# + tags=["active-ipynb"]
-# profile = solve(**settings, permeability_field=permeability_field)
+# profile = sample_profile(pressure, velocity, reference)
 # print(f'Maximum pressure error: {np.max(np.abs(profile[:, 1] - profile[:, 2])):.6g}')
 # -
 
@@ -157,7 +213,17 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
 
 # ## Command-line entry point
 
-# +
+# + tags=["active-py"]
+def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex", gravity=0.0):
+    """Run the notebook stages and return the centerline comparison."""
+    mesh, pressure, velocity = setup_mesh(resolution, mesh_type)
+    reference = analytical_reference(mesh, gravity)
+    permeability, swarm, material = set_permeability(mesh, permeability_field)
+    darcy = setup_darcy(mesh, pressure, velocity, permeability, gravity)
+    darcy.solve()
+    return sample_profile(pressure, velocity, reference)
+
+
 def main(*, legacy=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "darcy.toml")
@@ -195,9 +261,8 @@ def main(*, legacy=False):
             args.figure.parent.mkdir(parents=True, exist_ok=True)
             plot_profile(data, args.figure)
             print(f"Wrote {args.figure}")
-# -
 
-# + tags=["active-py"]
+
 if __name__ == "__main__":
     main()
 # -
