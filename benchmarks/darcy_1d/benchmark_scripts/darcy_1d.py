@@ -23,19 +23,71 @@ import underworld3 as uw
 
 # %%
 params = uw.Params(
-    uw_resolution=20,
-    uw_mesh="simplex",
-    uw_permeability="piecewise",
-    uw_gravity=0.0,
-    uw_show_plot=False,  # Show the optional PyVista views on one rank.
-    uw_left=-1.0,
-    uw_right=0.0,
-    uw_bottom=-1.0,
-    uw_top=0.0,
-    uw_interface=-0.25,
-    uw_k_lower=1.0e-4,
-    uw_k_upper=1.0,
-    uw_pressure_drop=0.5,  # Pressure is zero at the top.
+    uw_resolution=uw.Param(
+        20,
+        type=uw.ParamType.INTEGER,
+        description="Cells per side for quads or inverse target cell size for triangles.",
+    ),
+    uw_mesh=uw.Param(
+        "simplex",
+        type=uw.ParamType.STRING,
+        description="Mesh type: simplex or quad.",
+    ),
+    uw_permeability=uw.Param(
+        "piecewise",
+        type=uw.ParamType.STRING,
+        description="Permeability representation: piecewise in depth or swarm-based.",
+    ),
+    uw_gravity=uw.Param(
+        0.0,
+        type=uw.ParamType.FLOAT,
+        description="Nondimensional gravity term in the vertical Darcy flux law.",
+    ),
+    uw_show_plot=uw.Param(
+        False,
+        type=uw.ParamType.BOOLEAN,
+        description="Show the optional PyVista views when running on one MPI rank.",
+    ),
+    uw_left=uw.Param(
+        -1.0,
+        type=uw.ParamType.FLOAT,
+        description="Horizontal coordinate of the left boundary.",
+    ),
+    uw_right=uw.Param(
+        0.0,
+        type=uw.ParamType.FLOAT,
+        description="Horizontal coordinate of the right boundary.",
+    ),
+    uw_bottom=uw.Param(
+        -1.0,
+        type=uw.ParamType.FLOAT,
+        description="Vertical coordinate of the bottom boundary.",
+    ),
+    uw_top=uw.Param(
+        0.0,
+        type=uw.ParamType.FLOAT,
+        description="Vertical coordinate of the top boundary.",
+    ),
+    uw_interface=uw.Param(
+        -0.25,
+        type=uw.ParamType.FLOAT,
+        description="Vertical coordinate of the permeability jump.",
+    ),
+    uw_k_lower=uw.Param(
+        1.0e-4,
+        type=uw.ParamType.FLOAT,
+        description="Nondimensional permeability below the interface.",
+    ),
+    uw_k_upper=uw.Param(
+        1.0,
+        type=uw.ParamType.FLOAT,
+        description="Nondimensional permeability above the interface.",
+    ),
+    uw_pressure_drop=uw.Param(
+        0.5,
+        type=uw.ParamType.FLOAT,
+        description="Bottom pressure relative to the zero-pressure top boundary.",
+    ),
 )
 
 # %%

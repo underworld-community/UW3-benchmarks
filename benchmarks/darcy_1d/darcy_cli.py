@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 
+from underworld3 import options
+
 
 def parse_options(params, figure_path, *, legacy=False):
     """Apply CLI overrides and return the CSV and figure paths."""
@@ -29,6 +31,9 @@ def parse_options(params, figure_path, *, legacy=False):
     overrides = vars(args)
     csv_path = overrides.pop("output")
     figure_path = overrides.pop("figure")
+    # Preserve the bare PETSc flag alongside explicit true/false values.
+    if options.hasName("show_plot") and not options.getString("show_plot", ""):
+        overrides.setdefault("uw_show_plot", True)
     for name, value in overrides.items():
         setattr(params, name, value)
     return csv_path, figure_path
