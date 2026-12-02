@@ -41,44 +41,65 @@ See [Running benchmarks](docs/advanced/running-benchmarks.md) for MPI, full-reso
 
 ## Contribute a new benchmark
 
-### Get the benchmark files
+### Create a benchmark directory
 
-For a new checkout, clone the benchmark repository.
+Fork this repository on GitHub. Replace `YOUR_GITHUB_USERNAME` with your username and `my_benchmark` with your case name, using underscores between words. If you already cloned your fork, open that checkout and skip the first block.
 
 ```bash
-git clone https://github.com/gthyagi/UW3-benchmarks.git
+git clone https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
 cd UW3-benchmarks
 ```
 
-To update an existing checkout, run this from the repository root while on its default branch.
+Update your local `main` from the benchmark repository, make a branch, and copy the demo into a new directory with its own editable inputs.
 
 ```bash
-git pull --ff-only
+git switch main
+git pull --ff-only https://github.com/gthyagi/UW3-benchmarks.git main
+git switch -c add_my_benchmark
+case_dir=benchmarks/my_benchmark
+mkdir "$case_dir" &&
+  git archive HEAD demo/ ':!demo/model_inputs/darcy.toml' | tar -xf - --strip-components=1 -C "$case_dir" &&
+  mkdir -p "$case_dir/model_inputs" &&
+  cp benchmarks/darcy_1d/model_inputs/darcy.toml "$case_dir/model_inputs/"
 ```
 
-### Reproduce a benchmark
+### Prepare and test your case
 
-With Underworld3 available in your environment, follow the commands in the case README. For example, run the transient diffusion model, regenerate its comparison figure, and test that case from the repository root. [Diffusion case README](benchmarks/diffusion/README.md)
+Adapt the demo model, inputs, plotting code, and tests. Update the Darcy-specific references in the copied runner and plotter to use your model. Preserve the Jupytext cells and document the reference, run commands, expected result, and tolerance in the case README. Add your case to the [benchmark catalog](docs/benchmark_catalog.md).
+
+With Underworld3 active, run your case and its serial tests from the repository root. The example uses the starter filenames and input options. Adjust them to match your case.
 
 ```bash
-case_dir=benchmarks/diffusion
-python "$case_dir/benchmark_scripts/diffusion_model.py" --resolution 20 --output "$case_dir/output/diffusion-profile.csv"
-python "$case_dir/postprocessing/plot_diffusion.py" "$case_dir/output/diffusion-profile.csv" --output "$case_dir/output/diffusion-profile.svg"
-python -m pytest -q "$case_dir/tests/serial"
+python benchmarks/my_benchmark/benchmark_scripts/run_darcy.py \
+  --inputs benchmarks/my_benchmark/model_inputs/darcy.toml \
+  --output benchmarks/my_benchmark/output/figures/comparison.svg
+python -m pytest -q benchmarks/my_benchmark/tests/serial
 ```
 
-To reproduce a recorded run, use the benchmark commit and Underworld3 revision listed in its results. In a clean benchmark checkout, replace `BENCHMARK_COMMIT` with the recorded commit SHA.
+If you provide MPI tests, run them explicitly. Otherwise, document parallel coverage in `tests/parallel/README.md`.
 
 ```bash
-git switch --detach BENCHMARK_COMMIT
-git rev-parse HEAD
+python -m pytest -q benchmarks/my_benchmark/tests/parallel/ptest_*.py
 ```
 
-### Prepare and submit your case
+Keep generated figures, reports, and model outputs local. Track only `output/README.md` in the output folder and keep `.h5` and `.hdf5` files out of Git.
 
-1. **Fork and copy the demo.** Use the [contribution guide](CONTRIBUTING.md#fork-the-repository-and-get-the-demo) to create `benchmarks/<benchmark_name>/` with its own editable inputs. Use underscores between words in the case name.
-2. **Build and document the case.** Put the model in `benchmark_scripts/`, inputs in `model_inputs/`, and plotting code in `postprocessing/`. In the case README, explain what you are reproducing, cite the reference, and give the run commands, expected result, and tolerance.
-3. **Run the tests.** Add a numerical pytest in `tests/serial/`. Put MPI checks in `tests/parallel/` or document parallel coverage there. Keep generated figures, reports, and model outputs local. Track only `output/README.md` in the output folder and keep `.h5` and `.hdf5` files out of Git.
-4. **Submit the case.** Add it to the catalog, push your branch, and open a pull request. Fill in the checklist and look for the **Benchmark submission** job summary, which reports missing files and test failures together.
+### Commit, push, and open a pull request
 
-The [contribution guide](CONTRIBUTING.md) has the Git commands for copying the demo and submitting your case. The [developer guides](docs/developer/index.md) cover numerical tests, plots, and review.
+```bash
+git add benchmarks/my_benchmark/ docs/benchmark_catalog.md
+git diff --cached --name-status
+git commit -m "Add my_benchmark benchmark"
+git push -u origin add_my_benchmark
+```
+
+On GitHub, open a pull request from your fork's new branch and complete the checklist. The **Benchmark submission** job summary reports missing files and test failures.
+
+If you use the GitHub CLI, sign in with `gh auth login` if needed. Open the PR with the following command and fill in the checklist when prompted.
+
+```bash
+gh pr create --repo gthyagi/UW3-benchmarks --head YOUR_GITHUB_USERNAME:add_my_benchmark \
+  --title "Add my_benchmark benchmark" --template .github/pull_request_template.md
+```
+
+See the [contribution guide](CONTRIBUTING.md) for ZIP downloads and PR details, and the [developer guides](docs/developer/index.md) for numerical tests, plots, and review.
