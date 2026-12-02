@@ -1,18 +1,21 @@
 # Underworld3 Benchmarks — TODO
 
-**Aim.** Update the existing benchmarks for the current stable Underworld3 release and make them easy to find, run, reproduce, and validate. Use **v3.2.0** as the initial migration target and track compatibility with upstream `development`. [Underworld3 v3.2.0 release](https://github.com/underworldcode/underworld3/releases/tag/v3.2.0)
+**Aim.** Make Underworld3 benchmarks easy to find, run, reproduce, and validate. Use Stable for routine testing and upstream `development` to check compatibility with upcoming changes.
 
-## Proposed repository structure
+## Repository structure
 
 ```text
 UW3-benchmarks/
 ├── README.md
+├── CONTRIBUTING.md
 ├── TODO.md
 ├── AGENTS.md
 ├── demo/
 │   ├── README.md
 │   ├── benchmark_scripts/
 │   ├── tests/
+│   │   ├── serial/
+│   │   └── parallel/
 │   ├── postprocessing/
 │   ├── model_inputs/
 │   └── output/                   # Local figures and reports
@@ -24,6 +27,7 @@ UW3-benchmarks/
 │   ├── bunge-annulus-convection/
 │   └── …                         # One directory per named benchmark
 ├── docs/
+│   ├── benchmark_catalog.md
 │   ├── advanced/
 │   │   └── running-benchmarks.md
 │   └── developer/
@@ -32,46 +36,65 @@ UW3-benchmarks/
 │           ├── benchmark-guidelines.md
 │           └── uw-line-diagrams.md
 └── .github/
+    ├── pull_request_template.md
+    ├── scripts/
     └── workflows/
 ```
 
-**Progress.** All 19 legacy entry points have named case homes. Eighteen scripts route to v3.2.0 models with documented numerical checks, including variants that share a case. The thrust wedge is archived with a guarded output directory. Its yield law and reference keep it experimental. See the catalog for the difference between a passing verification variant and a published comparison.
+All 19 legacy entry points have named case homes, and the `Working/` and `WIP/` launchers remain available. The demo, Darcy, and SolCx use the standard folder layout. The redundant Darcy and SolCx wrappers have been removed. The [benchmark catalog](docs/benchmark_catalog.md) records verified and pending comparisons.
 
-The local v3.2.0 suite, the [full Stable suite](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46820421258), and the [full Development suite](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46820425510) each passed 24 checks and skipped the archived thrust wedge. Darcy and SolCx also passed both GitHub Actions pilots. The migrated suite uses one environment setup for all pull-request checks. The three dedicated Darcy and SolCx one-versus-two-rank checks passed locally and on [GitHub-hosted Linux](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46826305356). They run separately from routine CI. Fork approval behavior and publication of per-case badges remain pending. The direct equal-viscosity sinking-block comparison passed at 32 and 64 cells per side. Underworld3 and ASPECT center velocities agreed within 0.003%.
+## Verified results
+
+The full suites at benchmark commit `cb17a9b4e93ea50d0892547cc71e3627ba19a673` each reported **24 passed, 0 failed, 1 skipped**. The thrust-wedge check skipped because its legacy yield law and quantitative reference are unresolved.
+
+| Target | Underworld3 revision | GitHub Actions |
+| --- | --- | --- |
+| Stable | `v3.2.0` (`561e3829398744a77f6b6c3a78f25437f88eba80`) | [Stable suite](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46833910379) |
+| Development | `aace8b544c039be2ccad7f1388dd13d981501b51` | [Development suite](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46833910602) |
+
+At those same revisions, all four opt-in MPI checks passed locally on both targets, covering Darcy, SolCx, and the demo. After the wrapper cleanup, Darcy's targeted Stable checks passed at `b4e2959`, and SolCx's serial and MPI checks passed on both targets at `f4e7a59`. Darcy and SolCx also passed the earlier [GitHub-hosted MPI checks](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46826305356).
+
+The equal-viscosity sinking-block comparison passed at 32 and 64 cells per side. Underworld3 and ASPECT center velocities agreed within 0.003%. [Sinking-block comparison run](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46820629717)
 
 ## 1. Inventory, organize, and migrate
 
 - [x] **Audit all 19 scripts**, including work in progress. Record the physics, geometry, published case or analytical reference, dependencies, measured quantities, and existing validation checks.
 - [x] **Place each case directly under `benchmarks/<benchmark_name>/`.** Use recognizable names and keep variants together under their published case IDs. Record experimental status in the catalog and case README. Map old paths to new ones and update links and commands as cases move.
-- [ ] **Pin and verify the Underworld3 environment.** Verify the setup from a clean installation, migrate obsolete APIs, and record separately whether each case runs and whether it reproduces the reference result.
+- [x] **Pin and verify the Stable CI environment.** The full suite ran on a clean GitHub-hosted environment. CI checks the release tag against the reviewed commit.
+- [ ] **Finish the pending scientific comparisons.** Resolve the thrust-wedge yield law and reference, and reproduce the outstanding published results listed in the catalog.
 - [x] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 
 ## 2. Build the starter benchmark in `demo/`
 
 - [x] **Use 1D Darcy flow as the worked example.** Reuse the benchmark’s numerical setup so the demo and catalog entry stay in sync. Include the files needed to run the model, regenerate its comparison figure, and run pytest.
 - [x] **Write `demo/README.md`.** Explain exactly what is benchmarked in Underworld3. Identify the published case or analytical solution, cite its source and relevant follow-up publications, and document assumptions specific to this implementation.
-- [x] **Show the complete workflow.** Document how to install, run, plot, and test the demo. Show the expected result and explain the pass tolerance. Walk through adapting the example and setting up tests, GitHub Actions, and badges in a contributor’s own repository.
+- [x] **Document the demo workflow.** Link to upstream installation guides for Stable and Development. Document how to run, plot, and test the demo, and point readers to the case reference and tolerances.
+- [x] **Document how to contribute a case.** Explain how to fork the repository, get the demo from Git or a ZIP, copy editable inputs, run local tests, and open a pull request. [Contribution guide](CONTRIBUTING.md)
 
 ## 3. Improve navigation and contributor guides
 
-- [x] **Rewrite the root `README.md`** around Underworld3’s **Getting Started**, **Advanced Usage**, and **Developer Documentation**. Link to official installation instructions and the demo. Provide a catalog grouped by physics, with geometry, reference, and validation status for each case. [Underworld3 documentation](https://underworld3.readthedocs.io/en/latest/)
+- [x] **Update the root README and catalog.** Link to Stable and Development installation options, the demo, test results, and the contribution guide. Keep the case list on its own page with physics, geometry, reference, and validation status. [README](README.md) · [Benchmark catalog](docs/benchmark_catalog.md)
 - [x] **Write `docs/advanced/running-benchmarks.md`.** Explain full-resolution runs, mesh refinement, and MPI. Keep case-specific commands in each case README.
-- [x] **Write `docs/developer/guides/benchmark-guidelines.md`.** Define what every case must document, including governing equations, geometry, material laws, initial and boundary conditions, resolution, and reference results. For each metric, specify units, where and when it is measured, and a justified tolerance. Include submission and review instructions. Add `CONTRIBUTING.md` if broader guidance is needed.
-- [ ] **Keep model inputs, reference data, plotting code, and tests with each case.** Generate figures from machine-readable results and record the source of every reference value. Include error versus mesh size where refinement helps establish accuracy. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
+- [x] **Write `docs/developer/guides/benchmark-guidelines.md`.** Define what each case must document, including its equations, model setup, reference results, and numerical tolerances. Include submission and review instructions.
+- [x] **Standardize the demo, Darcy, and SolCx folders.** Use underscore names and Underworld3-style pytest names, and keep generated output local.
+- [ ] **Apply the standard layout to the remaining cases.** Keep model inputs, reference data, plotting code, and tests with each case. Generate figures from numerical results, document the sources of reference values, and include error versus mesh size where refinement helps establish accuracy. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
 - [ ] **Copy the upstream figure guide** to `docs/developer/guides/uw-line-diagrams.md` after confirming the license covers that file. Preserve attribution, record the upstream revision, verify links and assets, and link to it from the benchmark guidelines. [Underworld3 figure guide](https://github.com/underworldcode/underworld3/blob/development/docs/developer/guides/uw-line-diagrams.md)
 
 ## 4. Test every benchmark and display compatibility results
 
-- [ ] **Give every benchmark a named pytest check.** Run it without a display and assert a meaningful numerical result. On failure, report the measured value, reference value, and tolerance. Keep full-resolution, refinement, and MPI runs separately runnable. [ASPECT testing guide](https://aspect-documentation.readthedocs.io/en/latest/user/extending/testing/running-tests.html)
-- [x] **Stable.** Run fast checks on the benchmark code submitted in each pull request using the pinned Underworld3 release. Make this a required merge check where branch protection is configured. Run the same checks on the benchmark repository’s default branch to refresh published results.
-- [x] **Development.** Run the same checks against upstream Underworld3 `development` on a modest schedule using the benchmark repository’s default branch. Allow manual runs from a selected benchmark branch. Use failures to flag upcoming compatibility issues without blocking merges.
+- [x] **Add named serial pytest checks.** The headless suite collects a check for every case. Keep full-resolution, refinement, and MPI runs separately runnable.
+- [ ] **Complete quantitative test coverage.** Replace the thrust-wedge skip once the reference is established. Extend verification tests to cover outstanding published comparisons. Include the measured value, reference value, and tolerance in numerical failure messages. [ASPECT testing guide](https://aspect-documentation.readthedocs.io/en/latest/user/extending/testing/running-tests.html)
+- [x] **Stable for routine checks.** Use the latest stable release for routine local work. Stable CI runs the fast suite on pull requests and on demand using a pinned Underworld3 release and commit. To reproduce a CI result locally, use the revision recorded in that run.
+- [x] **Development for compatibility.** Run the same fast suite on upstream `development` weekly and on demand. Record the resolved commit for each run. Use failures to flag upcoming compatibility issues while keeping them advisory for merges.
+- [x] **Check new benchmark submissions.** The PR template lists what contributors must include. The **Benchmark submission** job reports missing files, layout violations, and test results together. Each new case needs a passing Stable serial test. Any supplied MPI tests also run. [PR template](.github/pull_request_template.md)
 - [x] **Custom Underworld3 revision.** Allow an optional manual run against a user-specified Underworld3 branch or commit. Resolve it to an exact commit and show the result in the run summary. This supports contributors developing a benchmark and a related Underworld3 change in parallel.
 - [x] **Limit workflow permissions.** Use `pull_request` on GitHub-hosted runners for contributor tests, with read-only repository access and no repository secrets. Honor fork approval settings. Do not use `pull_request_target` to execute contributor code. Pin third-party actions to full commit SHAs. Run Development and custom Underworld3 revisions with the same limits on credentials and repository access. [GitHub Actions security guidance](https://docs.github.com/en/actions/reference/security/secure-use)
 - [x] **Keep routine CI within GitHub Actions limits.** Set job timeouts and avoid duplicate runs. Keep resource-intensive validation out of the routine pull-request workflow. Check the host repository’s Actions settings and applicable runner, compute, and artifact limits before enabling the workflows. [GitHub Actions terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features) · [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
-- [x] **Report which code was tested and what happened.** Record the exact benchmark commit and Underworld3 commit or release. Report pass, fail, or skip with a reason for each case. Distinguish environment setup errors from numerical failures and publish pytest reports and logs. [GitHub’s Python testing guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/python)
-- [ ] **Verify the workflows before publishing badges.** Test a pull request from a fork and confirm that permissions, approval behavior, and pytest reporting match the design. Pilot **Stable** and **Development** badges in `demo/README.md`, then add them to each case README. Each badge should reflect that case’s latest completed check on the benchmark repository’s default branch and link to the run summary. Label which checks it covers. [GitHub Actions status badges](https://docs.github.com/en/actions/how-tos/monitor-workflows/add-a-status-badge)
+- [x] **Report which code was tested and what happened.** Record the exact benchmark and Underworld3 commit SHAs, plus the Underworld3 release tag when applicable. Report commands, passes, failures, and skips with reasons. Distinguish environment setup errors from numerical failures and publish pytest reports and logs. [GitHub’s Python testing guide](https://docs.github.com/en/actions/tutorials/build-and-test-code/python)
+- [ ] **Verify a pull request from a fork.** Confirm permissions, contributor approval behavior, and the Stable suite and Benchmark submission summaries. Verify that contributors see missing-file and missing-test errors together. Require Stable checks where branch protection is configured.
+- [ ] **Publish live badges after fork PR verification.** Pilot Stable and Development badges in `demo/README.md`, then add them to case READMEs. Link each badge to its default-branch run summary and label the checks it covers. [GitHub Actions status badges](https://docs.github.com/en/actions/how-tos/monitor-workflows/add-a-status-badge)
 
 ## 5. Add repository-wide agent instructions
 
-- [x] **Write a concise `AGENTS.md`.** Point agents to the relevant guides, tell them to check existing work and verify the active Underworld3 environment, and give commands to test one case or the full fast suite. [Underworld3 agent instructions](https://github.com/underworldcode/underworld3/blob/development/CLAUDE.md) · [ASPECT agent instructions](https://github.com/geodynamics/aspect/blob/main/AGENTS.md)
+- [x] **Write a concise `AGENTS.md`.** Use Stable for routine checks and Development for compatibility. Point agents to the relevant guides, require environment and revision verification, and give commands to test one case or the full fast suite. [Underworld3 agent instructions](https://github.com/underworldcode/underworld3/blob/development/CLAUDE.md) · [ASPECT agent instructions](https://github.com/geodynamics/aspect/blob/main/AGENTS.md)
 - [x] **Require numerical pytest coverage for every benchmark.** Agents must add or update checks for each case they change, justify changes to model assumptions, reference values, or tolerances, and report the exact Underworld3 revision, commands run, results, and checks still pending.
