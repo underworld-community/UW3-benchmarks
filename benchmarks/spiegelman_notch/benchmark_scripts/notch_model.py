@@ -4,348 +4,729 @@
 #     text_representation:
 #       extension: .py
 #       format_name: light
+#       format_version: '1.5'
+#       jupytext_version: 1.14.7
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
 #     name: python3
 # ---
 
-# # Spiegelman notch localization
+# # Spiegelman et al, notch-deformation benchmark
 #
-# Inspect the linear verification stage of compression on a conforming notch
-# mesh. Compare boundary fluxes and inspect the centerline strain-rate profile.
+# This example is for the notch-localization test of [Spiegelman et al., 2016](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1002/2015GC006228) For which they supply a geometry file which gmsh can use to construct meshes at various resolutions. The same setup is used in [Fraters et al., 2018](https://academic.oup.com/gji/article/218/2/873/5475649)
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# ## Notebook location
 #
-# Start the notebook from the script directory, the case directory, or the repository root.
-
-# + tags=["active-ipynb"]
-# from pathlib import Path
 #
-# notebook_path = Path.cwd() / 'notch_model.py'
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / 'benchmark_scripts/notch_model.py'
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / 'benchmarks/spiegelman_notch/benchmark_scripts/notch_model.py'
-# notebook_path = notebook_path.resolve(strict=True)
-# __file__ = str(notebook_path)
-# -
-
-# ## Scaling and benchmark inputs
+# The `.geo` file is provided and we show how to make this into a `.msh` file and
+# how to read that into a `uw.discretisation.Mesh` object. The `.geo` file has header parameters to control the mesh refinement, and we provide a coarse version and the original version.
+#
+# After that, there is some cell data which we can assign to a data structure on the elements (such as a swarm).
 
 # +
-"""Spiegelman notch localization on a conforming two-layer mesh."""
-
-import argparse
-import csv
-from enum import Enum
-from pathlib import Path
-from runpy import run_path
-
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
+from petsc4py import PETSc
+import underworld3 as uw
 import numpy as np
 import sympy
-import underworld3 as uw
+import gmsh
+import os
+from enum import Enum
 
-MESH_FILE = Path(__file__).resolve().with_name("notch_mesh.py")
-mesh_setup = run_path(str(MESH_FILE))
-MESH_SIZES = mesh_setup["MESH_SIZES"]
-write_notch_mesh = mesh_setup["write_notch_mesh"]
+os.makedirs("meshes", exist_ok=True)
 
-DEPTH_METRES = 10_000.0
-GRAVITY = 9.81
-DENSITY = 2700.0
-BOTTOM_VISCOSITY = 1e21
-TOP_VISCOSITY_RATIO = 1000.0
+if uw.mpi.rank == 0:
+    os.makedirs('./output/SpiegelmanBenchmark/', exist_ok=True)
 
 
-class Boundaries(Enum):
-    Left = 1
-    Right = 2
+os.environ["UW_TIMING_ENABLE"] = "1"
+
+params = uw.Params(
+    uw_problem_size   = 2,
+    uw_cohesion_pa    = 1e8,
+    uw_friction_angle = 30,
+    uw_tolerance      = 1e-12,
+)
+
+# Define the problem size
+#      1 - ultra low res for automatic checking
+#      2 - low res problem to play with this notebook
+#      3 - medium resolution (be prepared to wait)
+#      4 - highest resolution (benchmark case from Spiegelman et al)
+
+problem_size   = params.uw_problem_size
+cohesion_pa    = params.uw_cohesion_pa
+friction_angle = params.uw_friction_angle
+tolerance      = params.uw_tolerance
+
+show_plot = False
+
+# For testing and automatic generation of notebook output,
+# over-ride the problem size if the UW_TESTING_LEVEL is set
+
+uw_testing_level = os.environ.get("UW_TESTING_LEVEL")
+if uw_testing_level:
+    try:
+        problem_size = int(uw_testing_level)
+    except ValueError:
+        # Accept the default value
+        pass
+
+# -
+# ### Set up the mesh
+
+from underworld3.cython import petsc_discretisation
+
+
+# +
+if problem_size <= 1:
+    cl_1 = 0.25
+    cl_2 = 0.15
+    cl_2a = 0.1
+    cl_3 = 0.25
+    cl_4 = 0.15
+elif problem_size == 2:
+    cl_1 = 0.1
+    cl_2 = 0.05
+    cl_2a = 0.03
+    cl_3 = 0.1
+    cl_4 = 0.05
+elif problem_size == 3:
+    cl_1 = 0.06
+    cl_2 = 0.03
+    cl_2a = 0.015
+    cl_3 = 0.04
+    cl_4 = 0.02
+else:
+    cl_1 = 0.04
+    cl_2 = 0.005
+    cl_2a = 0.003
+    cl_3 = 0.02
+    cl_4 = 0.01
+
+# The benchmark provides a .geo file. This is the gmsh python
+# equivalent (mostly transcribed from the .geo format). The duplicated
+# Point2 caused a few problems with the mesh reader at one point.
+
+if uw.mpi.rank == 0:
+
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Verbosity", 0)
+    gmsh.model.add("Notch")
+
+    Point1 = gmsh.model.geo.addPoint(-2, -1, 0, cl_1)
+    # Point2 = gmsh.model.geo.addPoint(-2, -1, 0, cl_1)
+    Point3 = gmsh.model.geo.addPoint(+2, -1, 0, cl_1)
+    Point4 = gmsh.model.geo.addPoint(2, -0.75, 0, cl_1)
+    Point5 = gmsh.model.geo.addPoint(2, 0, 0, cl_1)
+    Point6 = gmsh.model.geo.addPoint(-2, 0, 0, cl_1)
+    Point7 = gmsh.model.geo.addPoint(-2, -0.75, 0, cl_1)
+    Point8 = gmsh.model.geo.addPoint(-0.08333333333329999, -0.75, 0, cl_2)
+    Point9 = gmsh.model.geo.addPoint(0.08333333333329999, -0.75, 0, cl_2)
+    Point10 = gmsh.model.geo.addPoint(0.08333333333329999, -0.6666666666667, 0, cl_2)
+    Point11 = gmsh.model.geo.addPoint(-0.08333333333329999, -0.6666666666667, 0, cl_2)
+    Point25 = gmsh.model.geo.addPoint(-0.75, 0, 0, cl_4)
+    Point26 = gmsh.model.geo.addPoint(0.75, 0, 0, cl_4)
+    Point27 = gmsh.model.geo.addPoint(0, 0, 0, cl_3)
+
+    Line1 = gmsh.model.geo.addLine(Point1, Point3)
+    Line2 = gmsh.model.geo.addLine(Point3, Point4)
+    Line3 = gmsh.model.geo.addLine(Point4, Point5)
+    Line4 = gmsh.model.geo.addLine(Point5, Point26)
+    Line8 = gmsh.model.geo.addLine(Point26, Point27)
+    Line9 = gmsh.model.geo.addLine(Point27, Point25)
+    Line10 = gmsh.model.geo.addLine(Point25, Point6)
+    Line6 = gmsh.model.geo.addLine(Point6, Point7)
+    Line7 = gmsh.model.geo.addLine(Point7, Point1)
+
+    Point12 = gmsh.model.geo.addPoint(-0.1033333333333, -0.75, 0, cl_2a)
+    Point13 = gmsh.model.geo.addPoint(-0.0833333333333, -0.73, 0, cl_2a)
+    Point14 = gmsh.model.geo.addPoint(-0.0833333333333, -0.686666666666666, 0, cl_2a)
+    Point15 = gmsh.model.geo.addPoint(-0.0633333333333, -0.666666666666666, 0, cl_2a)
+    Point16 = gmsh.model.geo.addPoint(0.0633333333333, -0.666666666666666, 0, cl_2a)
+    Point17 = gmsh.model.geo.addPoint(0.0833333333333, -0.686666666666666, 0, cl_2a)
+    Point18 = gmsh.model.geo.addPoint(0.0833333333333, -0.73, 0, cl_2a)
+    Point19 = gmsh.model.geo.addPoint(0.1033333333333, -0.75, 0, cl_2a)
+    Point20 = gmsh.model.geo.addPoint(-0.103333333333333, -0.73, 0, cl_2a)
+    Point21 = gmsh.model.geo.addPoint(-0.063333333333333, -0.686666666666666, 0, cl_2a)
+    Point22 = gmsh.model.geo.addPoint(0.063333333333333, -0.686666666666666, 0, cl_2a)
+    Point24 = gmsh.model.geo.addPoint(0.103333333333333, -0.73, 0, cl_2a)
+
+    Circle22 = gmsh.model.geo.addCircleArc(Point12, Point20, Point13)
+    Circle23 = gmsh.model.geo.addCircleArc(Point14, Point21, Point15)
+    Circle24 = gmsh.model.geo.addCircleArc(Point16, Point22, Point17)
+    Circle25 = gmsh.model.geo.addCircleArc(Point18, Point24, Point19)
+
+    Line26 = gmsh.model.geo.addLine(Point7, Point12)
+    Line27 = gmsh.model.geo.addLine(Point13, Point14)
+    Line28 = gmsh.model.geo.addLine(Point15, Point16)
+    Line29 = gmsh.model.geo.addLine(Point17, Point18)
+    Line30 = gmsh.model.geo.addLine(Point19, Point4)
+
+    LineLoop31 = gmsh.model.geo.addCurveLoop(
+        [
+            Line1,
+            Line2,
+            -Line30,
+            -Circle25,
+            -Line29,
+            -Circle24,
+            -Line28,
+            -Circle23,
+            -Line27,
+            -Circle22,
+            -Line26,
+            Line7,
+        ],
+    )
+
+    LineLoop33 = gmsh.model.geo.addCurveLoop(
+        [
+            Line6,
+            Line26,
+            Circle22,
+            Line27,
+            Circle23,
+            Line28,
+            Circle24,
+            Line29,
+            Circle25,
+            Line30,
+            Line3,
+            Line4,
+            Line8,
+            Line9,
+            Line10,
+        ],
+    )
+
+    Surface32 = gmsh.model.geo.addPlaneSurface([LineLoop31])
+    Surface34 = gmsh.model.geo.addPlaneSurface([LineLoop33])
+
+    gmsh.model.geo.synchronize()
+
+    gmsh.model.addPhysicalGroup(1, [Line1], tag=3, name="Bottom")
+    gmsh.model.addPhysicalGroup(1, [Line2, Line3], tag=2, name="Right")
+    gmsh.model.addPhysicalGroup(1, [Line7, Line6], tag=1, name="Left")
+    gmsh.model.addPhysicalGroup(1, [Line4, Line8, Line9, Line10], tag=4, name="Top")
+
+    gmsh.model.addPhysicalGroup(
+        1,
+        [
+            Line26,
+            Circle22,
+            Line27,
+            Circle23,
+            Line28,
+            Circle24,
+            Line29,
+            Circle25,
+            Line30,
+        ],
+        tag=5,
+        name="InnerBoundary",
+    )
+
+    gmsh.model.addPhysicalGroup(2, [Surface32], tag=100, name="Weak")
+    gmsh.model.addPhysicalGroup(2, [Surface34], tag=101, name="Strong")
+
+    gmsh.model.mesh.generate(2)
+
+    gmsh.write(f"./output/SpiegelmanBenchmark/notch_mesh{problem_size}.msh")
+    gmsh.finalize()
+# -
+
+
+from underworld3 import timing
+timing.reset()
+timing.start()
+
+# ### Import mesh into UW and visualise
+# - Also
+
+class boundaries_2D(Enum):
+    Left   = 1
+    Right  = 2
     Bottom = 3
-    Top = 4
+    Top    = 4
     InnerBoundary = 5
-# -
 
-# + tags=["active-ipynb"]
-# mesh_level = 1
-# # Optional stages: 'von-mises', 'depth-dependent', or 'drucker-prager'.
-# final_stage = "linear"
-# output = Path(__file__).resolve().parents[1] / "output" / "notch_notebook"
-# -
-
-# ## Generate and load the conforming notch mesh
-#
-# The two Gmsh regions meet along the rounded weak seed. The velocity
-# field is quadratic and pressure is linear.
+mesh1 = uw.discretisation.Mesh(
+    f"./output/SpiegelmanBenchmark/notch_mesh{problem_size}.msh",
+    simplex=True,
+    qdegree=3,
+    markVertices=False,
+    useRegions=True,
+    useMultipleTags=True,
+    boundaries=boundaries_2D,
+)
 
 # +
-def make_notch_mesh(output, level):
-    mesh_path = output / f"notch-mesh-{level}.msh"
-    if uw.mpi.rank == 0:
-        output.mkdir(parents=True, exist_ok=True)
-        write_notch_mesh(mesh_path, level)
-    uw.mpi.barrier()
+### stokes mesh vars
+v_soln = uw.discretisation.MeshVariable(r"U", mesh1, mesh1.dim, degree=2)
+p_soln = uw.discretisation.MeshVariable(r"P", mesh1, 1, degree=1, continuous=True)
+p_null = uw.discretisation.MeshVariable(r"P2", mesh1, 1, degree=1, continuous=True)
 
-    mesh = uw.discretisation.Mesh(
-        str(mesh_path), simplex=True, qdegree=3, markVertices=False,
-        useRegions=True, useMultipleTags=True, boundaries=Boundaries,
+### model parameters for visualisation
+edot = uw.discretisation.MeshVariable(
+    r"\dot\varepsilon", mesh1, 1, degree=1, continuous=True
+)
+visc = uw.discretisation.MeshVariable(r"\eta", mesh1, 1, degree=1, continuous=True)
+stress = uw.discretisation.MeshVariable(r"\sigma", mesh1, 1, degree=1, continuous=True)
+# -
+
+if show_plot and uw.mpi.size == 1:
+    import pyvista as pv
+
+    pv.global_theme.window_size = [1050, 500]
+    pv.global_theme.camera["position"] = [0.0, 0.0, 1.0]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh1)
+
+    pl = pv.Plotter()
+
+    pl.add_mesh(
+        pvmesh,
+        "Blue",
+        "wireframe",
+        opacity=0.5,
     )
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    strain = uw.discretisation.MeshVariable("SR", mesh, 1, degree=1)
-    return mesh, velocity, pressure, strain
-# -
+    # pl.add_points(point_cloud, cmap="coolwarm", render_points_as_spheres=False, point_size=10, opacity=0.66)
 
-# + tags=["active-ipynb"]
-# mesh, velocity, pressure, strain = make_notch_mesh(output, mesh_level)
-# -
+    pl.show(cpos="xy")
 
-# ## Set up Stokes flow, body force and boundaries
-#
-# The sidewalls drive inward motion. The bottom constrains only its
-# normal velocity, while the top is traction-free.
+# #### Set up the scaling of the model
 
 # +
-def make_notch_solver(mesh, velocity, pressure):
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+# import unit registry to make it easy to convert between units
+u = uw.scaling.units
 
-    units = uw.units
-    side_speed = float((0.0025 * units.meter / units.year).to("meter/second").magnitude)
-    strain_scale = side_speed / DEPTH_METRES
-    stress_scale = BOTTOM_VISCOSITY * strain_scale
-    lithostatic_scale = DENSITY * GRAVITY * DEPTH_METRES / stress_scale
-    stokes.bodyforce = sympy.Matrix([0, -lithostatic_scale])
-    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
-    stokes.add_dirichlet_bc((1.0, 0.0), "Left")
-    stokes.add_dirichlet_bc((-1.0, 0.0), "Right")
-    stokes.tolerance = 1e-12
-    stokes.petsc_options["snes_max_it"] = 500
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes, strain_scale, stress_scale, lithostatic_scale
+### make scaling easier
+ndim, nd = uw.scaling.non_dimensionalise, uw.scaling.non_dimensionalise
+dim  = uw.scaling.dimensionalise 
+
+refLength     = 10e3 ### height of box
+g             = 10.
+mu            = 1e21
+T_0           = 273.15
+T_1           = 1573.15
+dT            = T_1 - T_0
+rho0          = 2.7e3
+refVelocity   = (0.0025 * u.meter / u.year).to(u.meter/u.second).m
+
+
+lithoPressure  = rho0 * g * refLength
+
+refTime      = refLength / refVelocity
+
+refViscosity = mu * u.pascal * u.second
+
+
+
+
+KL = refLength    * u.meter
+KT = dT           * u.kelvin
+Kt = refTime      * u.second
+KM = refViscosity * KL * Kt
+
+
+
+### create unit registry
+scaling_coefficients                    = uw.scaling.get_coefficients()
+scaling_coefficients["[length]"] = KL
+scaling_coefficients["[time]"] = Kt
+scaling_coefficients["[mass]"]= KM
+scaling_coefficients["[temperature]"]= KT
+scaling_coefficients
 # -
 
-# + tags=["active-ipynb"]
-# stokes, strain_scale, stress_scale, lithostatic_scale = make_notch_solver(mesh, velocity, pressure)
-# -
+ref_SR = dim(1, 1/u.second).m
 
-# ## Assign the weak and strong material layers
-#
-# Use the Gmsh region labels to assign particles to the lower and upper
-# layers. The upper layer is initially a thousand times more viscous.
+# #### Add in a swarm
 
 # +
-def make_notch_materials(mesh):
-    swarm = uw.swarm.Swarm(mesh)
-    material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2, proxy_degree=1)
-    swarm.populate(fill_param=0)
-    cells = mesh.get_closest_local_cells(swarm.coords)
-    lower = np.array([mesh.dm.getLabelValue("Weak", int(cell)) == 100 for cell in cells], dtype=bool)
-    upper = np.array([mesh.dm.getLabelValue("Strong", int(cell)) == 101 for cell in cells], dtype=bool)
-    if uw.mpi.comm.allreduce(int(np.count_nonzero(lower == upper))):
-        raise RuntimeError("Expected every particle to belong to exactly one Gmsh material region")
-    with swarm.access(material):
-        material.data[:, 0] = np.where(lower, 0, 1)
-    return swarm, material
+swarm = uw.swarm.Swarm(mesh=mesh1)
+mat = uw.swarm.SwarmVariable(
+    "mat", swarm, size=1, proxy_degree=1)
+
+material = uw.swarm.IndexSwarmVariable(
+    'M', swarm, indices=2, proxy_degree=1)
+
+### This produces particles at the centre of cells
+swarm.populate(fill_param=0)
+
+# + [markdown] magic_args="[markdown]"
+# This is how we extract cell data from the mesh. We can map it to the swarm data structure and use this to
+# build material properties that depend on cell type.
 # -
 
-# + tags=["active-ipynb"]
-# swarm, material = make_notch_materials(mesh)
-# -
+indexSetW = mesh1.dm.getStratumIS("Weak", 100)
+indexSetS = mesh1.dm.getStratumIS("Strong", 101)
 
-# ## Prepare the strain-rate projection and centerline diagnostics
+
+l = swarm.dm.createLocalVectorFromField("mat")
+lvec = l.copy()
+swarm.dm.restoreField("mat")
+
+lvec.isset(indexSetW, 0)
+lvec.isset(indexSetS, 1)
+
+material.data[:, 0] = lvec.array[:]
+mat.data[:, 0] = lvec.array[:]
+print(np.unique(lvec))
+
+# check the mesh and material mapping if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+    import pyvista as pv
+
+    pv.global_theme.window_size = [1050, 500]
+    pv.global_theme.camera["position"] = [0.0, 0.0, 1.0]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh1)
+
+    pl = pv.Plotter()
+
+    # points = np.zeros((mesh1._centroids.shape[0], 3))
+    # points[:, 0] = mesh1._centroids[:, 0]
+    # points[:, 1] = mesh1._centroids[:, 1]
+
+    points = np.zeros((swarm.data.shape[0], 3))
+    points[:, 0] = swarm.data[:, 0]
+    points[:, 1] = swarm.data[:, 1]
+
+    point_cloud = pv.PolyData(points)
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+    pvmesh.point_data["eta"] = uw.function.evaluate(
+        material.sym[0], mesh1.X.coords, mesh1.N
+    )
+
+    # pl.add_mesh(
+    #     pvmesh,
+    #     cmap="coolwarm",
+    #     edge_color="Black",
+    #     show_edges=True,
+    #     use_transparency=False,
+    #     opacity=0.5,
+    # )
+    pl.add_points(
+        point_cloud,
+        cmap="coolwarm",
+        render_points_as_spheres=False,
+        point_size=10,
+        opacity=0.66,
+    )
+    pl.add_mesh(pvmesh, "Black", "wireframe")
+
+    pl.show(cpos="xy")
+
+
+# ### Create Stokes object
+
+stokes = uw.systems.Stokes(
+    mesh1,
+    velocityField=v_soln,
+    pressureField=p_soln,
+    verbose=False,
+)
+
+
+# ##### Setup the constitutive model
+
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+
+# #### Boundary conditions
 
 # +
-def make_notch_diagnostics(mesh, velocity, strain, stokes):
-    projection = uw.systems.Projection(mesh, strain)
-    projection.uw_function = stokes.Unknowns.Einv2
-    projection.smoothing = 1e-3
-    top_flux = uw.maths.BdIntegral(mesh, velocity.sym[1], "Top")
-    return projection, top_flux
+# Velocity boundary conditions
+vel = nd(0.0025 * u.meter / u.year)
 
+stokes.add_dirichlet_bc((sympy.oo, 0.0), "Bottom")
+stokes.add_dirichlet_bc((vel,0.0), "Left")
+stokes.add_dirichlet_bc((-vel,0.0), "Right")
+# stokes.add_dirichlet_bc((sympy.oo,sympy.oo), "Top")
 
-def measure_notch(
-    stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
-):
-    dof_locations = np.array([[1.0, -0.9], [1.0, -0.3]])
-    depth = np.linspace(1e-5, 1 - 1e-5, 201)
-    centerline = np.column_stack([np.zeros_like(depth), -depth])
-    projection.solve()
-    profile = np.column_stack((
-        depth * DEPTH_METRES / 1_000,
-        np.asarray(uw.function.global_evaluate(strain.sym[0], centerline)).ravel() * strain_scale,
-        np.asarray(uw.function.global_evaluate(pressure.sym[0], centerline)).ravel() * stress_scale / 1e6,
-    ))
-    viscosity_samples = np.asarray(uw.function.global_evaluate(viscosity, dof_locations)).ravel()
-    metrics = {
-        "stage": stage,
-        "top_flux_nondimensional": float(top_flux.evaluate()),
-        "lower_viscosity_pa_s": float(viscosity_samples[0]) * BOTTOM_VISCOSITY,
-        "upper_viscosity_pa_s": float(viscosity_samples[1]) * BOTTOM_VISCOSITY,
-    }
-    return metrics, profile
 # -
 
-# + tags=["active-ipynb"]
-# projection, top_flux = make_notch_diagnostics(mesh, velocity, strain, stokes)
-# -
 
-# ## Solve the initial linear problem
-#
-# Start with constant layer viscosities. Check the top outflow against the
-# known side inflow, and sample the two layer viscosities.
+# #### Bodyforce of the model
 
 # +
-def solve_notch_stage(stokes, material, stage, yield_stress):
-    params = stokes.constitutive_model.Parameters
-    if yield_stress is None:
-        upper_viscosity = TOP_VISCOSITY_RATIO
-    else:
-        plastic_viscosity = yield_stress / (2 * (stokes.Unknowns.Einv2 + 1e-18))
-        upper_viscosity = 1 / (1 / TOP_VISCOSITY_RATIO + 1 / plastic_viscosity)
-    viscosity = material.createMask([1.0, upper_viscosity])
-    params.shear_viscosity_0 = viscosity
-    stokes.solve(zero_init_guess=yield_stress is None)
-    if not stokes.has_solution:
-        raise RuntimeError(f"Stokes solve failed in the {stage} stage")
-    return viscosity
+nd_gravity = nd(9.81*u.meter/u.second**2)
+nd_density = nd(2.7e3*u.kilogram/u.meter**3)
+
+stokes.bodyforce = sympy.Matrix([0, -1*nd_gravity*nd_density])
 # -
 
-# + tags=["active-ipynb"]
-# viscosity = solve_notch_stage(stokes, material, "linear", None)
-# metrics, profile = measure_notch(
-#     "linear", viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+
+# ##### Setup projections of model parameters to save on the mesh
+
+strain_rate_calc = uw.systems.Projection(mesh1, edot)
+strain_rate_calc.uw_function = stokes.Unknowns.Einv2
+strain_rate_calc.smoothing = 1.0e-3
+
+viscosity_calc = uw.systems.Projection(mesh1, visc)
+viscosity_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+viscosity_calc.smoothing = 1.0e-3
+
+stress_calc = uw.systems.Projection(mesh1, stress)
+# S = stokes.stress_deviator
+# stress_calc.uw_function = (
+#     sympy.simplify(sympy.sqrt(((S**2).trace()) / 2)) - p_soln.sym[0]
 # )
-# metrics
-# -
+stress_calc.smoothing = 1.0e-3
 
-# ## Add von Mises plasticity with a constant yield stress
-#
-# The nonlinear stages are experimental. Each starts from the previous
-# solution. Keep the default `linear` stage to skip them.
 
-# +
-def notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale):
-    lithostatic = -lithostatic_scale * mesh.X[1]
-    cohesion = 100e6 / stress_scale
-    friction = np.deg2rad(30)
-    tau_lithostatic = cohesion * np.cos(friction) + lithostatic * np.sin(friction)
-    yield_stresses = {
-        "linear": None,
-        "von-mises": cohesion,
-        "depth-dependent": tau_lithostatic,
-        "drucker-prager": tau_lithostatic + pressure.sym[0],
-    }
-    return yield_stresses
-# -
+# #### create function to plot the model strain rate
 
-# + tags=["active-ipynb"]
-# yield_stresses = notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale)
-# if final_stage != "linear":
-#     stage = "von-mises"
-#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
-#     metrics, profile = measure_notch(
-#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
-#     )
-#     print(metrics)
-# -
+def plotFig():
+    import pyvista as pv
 
-# ## Add depth dependence
-#
-# Lithostatic pressure raises the yield stress with depth.
-
-# + tags=["active-ipynb"]
-# if final_stage in ("depth-dependent", "drucker-prager"):
-#     stage = "depth-dependent"
-#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
-#     metrics, profile = measure_notch(
-#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
-#     )
-#     print(metrics)
-# -
-
-# ## Include the solved pressure term
-#
-# This last stage retains the original Drucker–Prager pressure term. See
-# the case README for the difference from the published formulation.
-
-# + tags=["active-ipynb"]
-# if final_stage == "drucker-prager":
-#     stage = "drucker-prager"
-#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
-#     metrics, profile = measure_notch(
-#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
-#     )
-#     print(metrics)
-# -
-
-# ## Plot the latest centerline profile
-
-# + tags=["active-ipynb"]
-# if uw.mpi.rank == 0:
-#     import matplotlib.pyplot as plt
-#
-#     fig, (strain_ax, pressure_ax) = plt.subplots(1, 2, sharey=True)
-#     strain_ax.plot(profile[:, 1], profile[:, 0])
-#     strain_ax.set(xlabel="Strain-rate invariant (s⁻¹)", ylabel="Depth (km)")
-#     strain_ax.invert_yaxis()
-#     pressure_ax.plot(profile[:, 2], profile[:, 0])
-#     pressure_ax.set_xlabel("Pressure (MPa)")
-#     plt.show()
-# -
-
-# ## Reusable benchmark runner
-#
-# The script and numerical tests use the same stage helpers as the notebook.
-
-# +
-def solve_notch(output, level=2, final_stage="linear"):
-    """Yield physical diagnostics and a vertical centerline profile for each stage."""
-    mesh, velocity, pressure, strain = make_notch_mesh(output, level)
-    stokes, strain_scale, stress_scale, lithostatic_scale = make_notch_solver(mesh, velocity, pressure)
-    swarm, material = make_notch_materials(mesh)
-    yield_stresses = notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale)
-    projection, top_flux = make_notch_diagnostics(mesh, velocity, strain, stokes)
-    for stage, yield_stress in yield_stresses.items():
-        viscosity = solve_notch_stage(stokes, material, stage, yield_stress)
-        yield measure_notch(
-            stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
-        )
-        if stage == final_stage:
-            break
-# -
-
-# ## Command-line entry point
-
-# +
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--level", type=int, choices=MESH_SIZES, default=2)
-    parser.add_argument(
-        "--stage", choices=("linear", "von-mises", "depth-dependent", "drucker-prager"),
-        default="linear", help="Final rheology stage to attempt",
+    stress_calc.uw_function = (
+        2 * visc_fn * stokes.Unknowns.Einv2
     )
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "output")
-    args = parser.parse_args()
 
-    for metrics, profile in solve_notch(args.output, args.level, args.stage):
-        if uw.mpi.rank == 0:
-            stage = metrics["stage"]
-            print(metrics)
-            np.savetxt(
-                args.output / f"profile-{stage}.csv", profile, delimiter=",",
-                header="depth_km,strain_rate_s^-1,pressure_mpa", comments="",
-            )
-            with (args.output / f"metrics-{stage}.csv").open("w", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=metrics)
-                writer.writeheader()
-                writer.writerow(metrics)
+    viscosity_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+
+    viscosity_calc.solve()
+    strain_rate_calc.solve()
+    stress_calc.solve()
+
+    pv.global_theme.window_size = [1050, 500]
+    pv.global_theme.camera["position"] = [0.0, 0.0, 1.0]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh1)
+
+    points = np.zeros((mesh1._centroids.shape[0], 3))
+    points[:, 0] = mesh1._centroids[:, 0]
+    points[:, 1] = mesh1._centroids[:, 1]
+
+    # pvmesh.point_data["sfn"] = uw.function.evaluate(
+    #     surface_defn_fn, mesh1.X.coords, mesh1.N
+    # )
+    pvmesh.point_data["pres"] = uw.function.evaluate(p_soln.sym[0], mesh1.data)
+    pvmesh.point_data["edot"] = uw.function.evaluate(edot.sym[0], mesh1.data)
+    # pvmesh.point_data["tauy"] = uw.function.evaluate(tau_y, mesh1.X.coords, mesh1.N)
+    pvmesh.point_data["eta"] = visc.rbf_interpolate(visc.coords, nnn=1) #uw.function.evaluate(visc.sym[0], mesh1.data)
+    pvmesh.point_data["str"] = uw.function.evaluate(stress.sym[0], mesh1.data)
+
+    usol = v_soln.data.copy()
+
+    arrow_loc = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_loc[:, 0:2] = v_soln.coords[...]
+
+    arrow_length = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_length[:, 0:2] = usol[...]
+
+    point_cloud = pv.PolyData(points)
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+    pl = pv.Plotter()
+
+    # pl.add_arrows(arrow_loc, arrow_length, mag=0.03, opacity=0.75)
+
+    pl.add_mesh(
+        pvmesh,
+        cmap="jet",
+        scalars="eta",
+        edge_color="Grey",
+        show_edges=True,
+        use_transparency=False,
+        # clim=[0, 10],
+        opacity=1.0,
+        log_scale=True
+    )
+    
+    # pl.add_scalar_bar('edot', interactive=True, vertical=False,
+    #                        title_font_size=35,
+    #                        label_font_size=30,
+    #                        outline=True, fmt='%10.5f')
+
+    # pl.add_points(
+    #     point_cloud,
+    #     cmap="coolwarm",
+    #     render_points_as_spheres=False,
+    #     point_size=5,
+    #     opacity=0.1,
+    # )
+
+
+    pl.show(cpos="xy")
+
+# #### Set solve options here 
+# or remove default values
+
+# +
+# stokes.petsc_options["ksp_monitor"] = None
+
+if uw.mpi.size == 1:
+    stokes.petsc_options['pc_type'] = 'lu'
+
+# +
+stokes.petsc_options["snes_max_it"] = 500
+
+### see the SNES output
+stokes.petsc_options["snes_converged_reason"] = None
+
+### sets the relative tolerance
+stokes.tolerance = tolerance
 # -
 
-# + tags=["active-py"]
-if __name__ == "__main__":
-    main()
+# #### Initial linear solve
+
+# +
+### background viscosities
+visc_top    = nd(1e24*u.pascal*u.second)
+
+visc_bottom = nd(1e21*u.pascal*u.second)
 # -
+
+visc_fn = material.createMask([visc_top, visc_bottom])
+stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+
+# +
+# First, we solve the linear problem
+
+
+# stokes.saddle_preconditioner = 1 / stokes.constitutive_model.Parameters.viscosity
+
+
+# stokes.penalty = 0.1
+
+
+
+stokes.solve(zero_init_guess=True, picard=0)
+
+if uw.mpi.rank == 0:
+    print("Linear solve complete", flush=True)
+# -
+
+
+if show_plot and uw.mpi.size == 1:
+    plotFig()
+
+# #### Add in VP material
+# - Using the harmonic mean method
+# - Uses the linear solve as the starting point
+#
+# - First solve in von Mises only
+
+# +
+### top
+nd_C = nd(cohesion_pa * u.pascal)
+
+tau_y = nd_C 
+
+eta_plastic = tau_y / ( 2* (stokes.Unknowns.Einv2 + 1.0e-18) )
+
+### background viscosities
+visc_top = 1/((1/nd(1e24*u.pascal*u.second)) + (1/ eta_plastic))
+
+visc_bottom = nd(1e21*u.pascal*u.second)
+# -
+
+
+eta_plastic
+
+visc_fn = material.createMask([visc_top, visc_bottom])
+stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+
+
+
+stokes.solve(zero_init_guess=False)
+
+
+if show_plot and uw.mpi.size == 1:
+    plotFig()
+
+if show_plot and uw.mpi.size == 1:
+    import matplotlib.pyplot as plt
+    plt.scatter(visc.coords[:,0], visc.coords[:,1], c = visc.data)
+
+# ### Add in depth depedency
+# - Depth-dependent von Mises (lithostatic pressure only)
+
+# +
+nd_C = nd(cohesion_pa * u.pascal)
+
+phi = friction_angle ### in degrees
+fc = np.sin(np.deg2rad(phi))
+
+### lithoP = Rho0 * g * h
+nd_lithoP = nd_density * nd_gravity * -1*mesh1.X[1] #### 0 to -1 in depth
+
+tau_y_dd_vm = nd_C * np.cos(np.deg2rad(phi)) + (fc * nd_lithoP)
+
+# +
+eta_plastic = tau_y_dd_vm / ( 2* (stokes.Unknowns.Einv2 + 1.0e-18) )
+
+### background viscosities
+visc_top = 1/((1/nd(1e24*u.pascal*u.second)) + (1/ eta_plastic))
+
+visc_bottom = nd(1e21*u.pascal*u.second)
+
+### update constitutive model
+visc_fn = material.createMask([visc_top, visc_bottom])
+stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+
+
+# +
+max_lithoP = (10e3*9.81*2.7e3)
+
+model_max_lithoP = (dim(uw.function.evaluate(nd_lithoP, mesh1.X.coords, mesh1.N), u.pascal).m).max()
+
+#### check if lithostatic pressure is scaled correctly
+np.isclose(max_lithoP, model_max_lithoP)
+# -
+
+stokes.solve(zero_init_guess=False, picard=0)
+
+if show_plot and uw.mpi.size == 1:
+    plotFig()
+
+# ### Now try the full Drucker-Prager yielding term
+# - Depth-dependent von Mises
+# - And the dynamic pressure term from the solve
+
+# +
+nd_C = nd(cohesion_pa * u.pascal)
+
+phi = friction_angle ### in degrees
+fc = np.sin(np.deg2rad(phi))
+
+
+visc_bottom = nd(1e21*u.pascal*u.second)
+visc_top    = nd(1e24*u.pascal*u.second)
+
+### lithoP = Rho0 * g * h
+nd_lithoP = nd_density * nd_gravity * -1*mesh1.X[1] #### 0 to -1 in depth
+
+tau_y_dd_dp = nd_C * np.cos(np.deg2rad(phi)) + ( (fc * nd_lithoP) + p_soln.sym[0] )
+
+# +
+eta_plastic = tau_y_dd_dp / ( 2* (stokes.Unknowns.Einv2 + 1.0e-18) )
+
+### background viscosities
+visc_top = 1/((1/nd(1e24*u.pascal*u.second)) + (1/ eta_plastic))
+
+visc_bottom = nd(1e21*u.pascal*u.second)
+
+### update constitutive model
+visc_fn = material.createMask([visc_top, visc_bottom])
+stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+
+
+# +
+# stokes.petsc_options['pc_type'] = 'fieldsplit'
+# ### 'lu' doesn't solve with the pressure field included in the yielding equation
+
+# +
+# stokes.saddle_preconditioner = 1 / stokes.constitutive_model.Parameters.viscosity
+
+
+stokes.solve(picard=0, zero_init_guess=False)
+
+if show_plot and uw.mpi.size == 1:
+    plotFig()

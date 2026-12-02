@@ -1,203 +1,443 @@
 # ---
 # jupyter:
 #   jupytext:
+#     formats: py:light
 #     text_representation:
 #       extension: .py
 #       format_name: light
+#       format_version: '1.5'
+#       jupytext_version: 1.14.7
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
 #     name: python3
 # ---
 
-# # Groundwater flow and steady heat transport
+# ### Temperature advection due to groundwater flow
 #
-# Compare vertical Darcy flux and steady temperature with the analytical
-# uniform-column solution. Use the two-material variant to inspect the layer contrast.
+# Underworld can efficiently solve the diffusion-advection equation and can set up as many simultaneous instances of it in a model as we would like. Heat-flow and groundwater flow are both described by this equation, so we can set these up and couple them, to model temperature advection by groundwater.
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# ## Imports
+# **Temperature Diffusion-Advection Equation**
+#
+# $\frac{\partial T} {\partial t} = \kappa \nabla^2 T + G$
+#
+#
+# where: $\kappa = \frac{k}{C \rho}$
+#
+# ($\kappa$ - thermal diffusivity, $T$ - temperature, $t$ - time, $G$ - groundwater advection term, $C$ - rock heat capacity, $\rho$ - rock density)
+#
+# **Groundwater Flow Equation**
+#
+# $ \nabla\cdot q = 0 $
+#
+# $ q = \kappa_H \left(\nabla H +  \rho_w g\right) $
+# where: $\kappa_H = \frac{k_H}{\mu S}$
+#
+# In this particular example, we'll leave out the gravitational term ($\rho_w g$) and drive flow with just a pressure gradient.
+#
+# ($\kappa_H$ - hydraulic diffusivity, $H$ - groundwater pressure,  $k_H$ - hydraulic permeability, $\mu$ - water viscosity, $S$ - specific storage, $g$ - gravitational accelleration, $\rho_w$ - density of water)
+#
+# **Coupling**
+#
+# $G = -\nabla T \cdot \frac{\rho_w C_w}{\rho C} q$
+#
+# ($C_w$ - heat capacity of water)
+#
+# Coupling is implemented by handing an 'effective velocity field', $\frac{\rho_w C_w}{\rho C} q$ to the temperature diffusion-advection solver.
+#
 
 # +
-"""Steady heat transport driven by a pressure gradient in a porous box."""
-
-import argparse
-from pathlib import Path
-
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
+from petsc4py import PETSc
+import underworld3 as uw
 import numpy as np
 import sympy
-import underworld3 as uw
+
+options = PETSc.Options()
 # -
-
-# ## Benchmark inputs
-#
-# The uniform case gives a one-dimensional analytical reference.
-
-# + tags=["active-ipynb"]
-# resolution = 10
-# uniform = True
-# -
-
-# ## Build the mesh and fields
-#
-# Align a vertical mesh line with the hydraulic conductivity jump.
 
 # +
-def create_fields(resolution):
-    mesh = uw.meshing.StructuredQuadBox(
-        minCoords=(0.0, -1.0), maxCoords=(4.0, 0.0),
-        elementRes=(4 * resolution, resolution), qdegree=3,
+params = uw.Params(
+    uw_res = 40,
+)
+
+res = params.uw_res
+
+show_plot = False
+# -
+
+# #### Set up the mesh and mesh vars
+
+# +
+minX, maxX =  0.0, 4.0
+minY, maxY = -1.0, 0.0
+
+mesh = uw.meshing.UnstructuredSimplexBox(minCoords=(minX, minY), maxCoords=(maxX, maxY), cellSize=1.0/res, qdegree=3, regular=False)
+
+# mesh = uw.meshing.StructuredQuadBox(elementRes=(20,20),
+#                                       minCoords=(minX,minY),
+#                                       maxCoords=(maxX,maxY),)
+
+
+t_soln = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+gw_p_soln = uw.discretisation.MeshVariable("P", mesh, 1, degree=2)
+gw_v_soln = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
+
+# x and y coordinates
+x = mesh.N.x
+y = mesh.N.y
+
+# +
+
+if show_plot and uw.mpi.size == 1:
+
+    # plot the mesh
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    pl = pv.Plotter()
+
+    pl.add_mesh(pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, use_transparency=False)
+
+    pl.show(cpos="xy")
+# -
+
+# #### Set up the Darcy solver
+
+# Create Darcy Solver
+darcy = uw.systems.SteadyStateDarcy(mesh, gw_p_soln, gw_v_soln)
+darcy.constitutive_model = uw.constitutive_models.DiffusionModel
+
+
+# #### Set up the hydraulic conductivity layout 
+
+# +
+# Groundwater pressure boundary condition on the bottom wall
+
+
+maxgwpressure = 1.
+
+
+initialPressure   = -1.0 * y * maxgwpressure
+
+initialTemperature = -1.0 * y
+
+# +
+# set up two materials
+
+interfaceX = 1.
+
+k1 = 1e2
+k2 = 1e-4
+
+maxHydDiff = max(k1, k2)
+
+#### The piecewise version
+kFunc = sympy.Piecewise((k1, x <= interfaceX), (k2, x > interfaceX), (0.0, True))
+
+# -
+
+
+# ### Add in the parameters for the Darcy solve
+# - darcy.f = forcing term
+# - darcy.s = bodyforce term
+#
+# <br />
+# add some additional terms to the velocity projector in the Darcy solver
+
+# +
+darcy.f = 0.0
+
+darcy.s = sympy.Matrix([0, 0]).T
+
+darcy.constitutive_model.Parameters.diffusivity=kFunc
+
+
+# set up boundary conditions
+darcy.add_dirichlet_bc([0.0], "Top")
+darcy.add_dirichlet_bc([initialPressure], "Bottom")
+
+# Zero pressure gradient at sides / base (implied bc)
+
+darcy._v_projector.petsc_options["snes_rtol"] = 1.0e-6
+darcy._v_projector.smoothing = 1.0e-6
+darcy._v_projector.add_dirichlet_bc(0.0, "Left",  [0])
+darcy._v_projector.add_dirichlet_bc(0.0, "Right", [0])
+# -
+
+# ### Solve
+
+# +
+darcy.petsc_options["snes_converged_reason"] = None
+darcy.petsc_options["snes_monitor"] = None
+
+# darcy.petsc_options.delValue("ksp_monitor")
+darcy.petsc_options["snes_rtol"] = 1.0e-8  # Needs to be smaller than the contrast in properties
+darcy.petsc_options["ksp_rtol"] = 1.0e-8  # Needs to be smaller than the contrast in properties
+
+
+# +
+# Solve times
+darcy.solve()
+
+
+
+# +
+### Visualise the result
+
+if show_plot and uw.mpi.size == 1:
+
+    import pyvista as pv
+
+    v_soln = gw_v_soln
+    p_soln = gw_p_soln
+
+    pv.global_theme.window_size = [1250, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    usol = v_soln.data.copy()
+
+    pvmesh.point_data["P"] = uw.function.evaluate(p_soln.fn, mesh.X.coords, mesh.N)
+    pvmesh.point_data["K"] = uw.function.evaluate(kFunc, mesh.X.coords, mesh.N)
+    # pvmesh.point_data["S"]  = uw.function.evaluate(sympy.log(v_soln.fn.dot(v_soln.fn)), mesh.data)
+
+    arrow_loc = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_loc[:, 0:2] = v_soln.coords[...]
+
+    arrow_length = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_length[:, 0:2] = usol[...]
+
+    # point sources at cell centres
+
+    points = np.zeros((mesh._centroids.shape[0], 3))
+    points[:, 0] = mesh._centroids[:, 0]
+    points[:, 1] = mesh._centroids[:, 1]
+    point_cloud = pv.PolyData(points[::3])
+
+    v_vectors = np.zeros((mesh.data.shape[0], 3))
+    v_vectors[:, 0:2] = uw.function.evaluate(v_soln.fn, mesh.data)
+    pvmesh.point_data["V"] = v_vectors
+
+    pvstream = pvmesh.streamlines_from_source(
+        point_cloud,
+        vectors="V",
+        integrator_type=45,
+        integration_direction="both",
+        max_steps=1000,
+        max_time=0.1,
+        initial_step_length=0.001,
+        max_step_length=0.01,
     )
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=2)
-    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
-    return mesh, pressure, velocity, temperature
-# -
 
-# + tags=["active-ipynb"]
-# mesh, pressure, velocity, temperature = create_fields(resolution)
-# -
+    pl = pv.Plotter()
 
-# ## Configure the Darcy solver
-#
-# Fix pressure at the horizontal walls. Choose a uniform or piecewise permeability.
-
-# +
-def configure_darcy(mesh, pressure, velocity, uniform):
-    x, _ = mesh.X
-
-    darcy = uw.systems.SteadyStateDarcy(mesh, pressure, velocity)
-    darcy.constitutive_model = uw.constitutive_models.DarcyFlowModel
-    darcy.constitutive_model.Parameters.permeability = (
-        2.0 if uniform else sympy.Piecewise((100.0, x <= 1.0), (1e-4, True))
+    pl.add_mesh(
+        pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="P", use_transparency=False, opacity=1.0
     )
-    darcy.add_dirichlet_bc(0.0, "Top")
-    darcy.add_dirichlet_bc(1.0, "Bottom")
-    darcy.tolerance = 1e-9
-    return darcy
+
+    pl.add_mesh(pvstream, line_width=10.0)
+
+    pl.add_arrows(arrow_loc, arrow_length, mag=0.000005, opacity=0.75)
+
+    pl.show(cpos="xy")
 # -
 
-# + tags=["active-ipynb"]
-# darcy = configure_darcy(mesh, pressure, velocity, uniform)
-# -
 
-# ## Solve for pressure and Darcy flow
+# ### Set up the steady state heat solver with a source term (from the GW flow)
 #
-# The Darcy solve updates both pressure and the projected velocity used by the heat equation.
-
-# + tags=["active-ipynb"]
-# darcy.solve()
-# -
-
-# ## Set up the steady heat equation
+# For a ground-water velocity $q$, this the following is an analytic solution to the 1D temperature diffusion-advection equation: $\frac{d^2 T}{dy^2} +  q'\frac{dT}{dy} = 0$
 #
-# Use the projected Darcy velocity to advect temperature between fixed thermal boundaries.
+# where: $q' = \frac{\rho_w c_w}{\rho c} \frac{q}{\kappa}$
+#
+# The solution, assuming $H=0$ and $T=0$ at the surface and $H = H_{max}$ and $T=1$ at the base of the domain, is:
+#
+# $T(y) = \alpha \left(e^{q' y} - 1 \right)\ \ \ $ where: $\alpha = \left( e^{-q'}-1 \right)^{-1}$    (you can check it's actually a solution)
+#
+#
+# We can use this to benchmark an effectively 1D part of the domain.
+
+tempAdvDiff = uw.systems.Poisson(mesh, t_soln)
+
+### set up initial temp field from 0 (top) to 1 (bottom)
+t_soln.data[:,0] = uw.function.evaluate(initialTemperature, t_soln.coords).flatten()
+
+# #### Set up properties of the system
 
 # +
-def configure_heat(mesh, temperature, velocity):
-    heat = uw.systems.Poisson(mesh, temperature)
-    heat.constitutive_model = uw.constitutive_models.DiffusionModel
-    heat.constitutive_model.Parameters.diffusivity = 1.0
-    heat.f = -velocity.sym.dot(temperature.gradient())
-    heat.add_dirichlet_bc(0.0, "Top")
-    heat.add_dirichlet_bc(1.0, "Bottom")
-    heat.tolerance = 1e-9
-    return heat
+#Hydraulic storage capacity
+Storage = 1.
+
+# coeff is equivalent to rho_water / rho_rock * c_water / c_rock
+coeff = 1.
+
+### diffusivity coeff
+thermalDiff = 1.
 # -
 
-# + tags=["active-ipynb"]
-# heat = configure_heat(mesh, temperature, velocity)
-# -
+tempAdvDiff.add_dirichlet_bc(0, 'Top')
+tempAdvDiff.add_dirichlet_bc(1, 'Bottom')
 
-# ## Solve for temperature
-#
-# With the Darcy velocity fixed, solve the steady advection and diffusion equation.
 
-# + tags=["active-ipynb"]
-# heat.solve()
-# -
+tempAdvDiff.constitutive_model = uw.constitutive_models.DiffusionModel
 
-# ## Compare the two vertical transects
-#
-# The reference neglects lateral conduction. It is exact only for uniform permeability.
+tempAdvDiff.constitutive_model.Parameters.diffusivity = thermalDiff
+
+tempAdvDiff.f = -1*coeff*gw_v_soln.sym.dot(t_soln.gradient())
 
 # +
-def compare_columns(temperature, velocity, darcy, uniform):
-    depth = np.linspace(-0.98, -0.02, 97)
-    columns = []
-    expected_columns = ((0.5, 2.0), (3.5, 2.0)) if uniform else ((0.5, 100.0), (3.5, 1e-4))
-    for x_pos, expected_flux in expected_columns:
-        points = np.column_stack((np.full_like(depth, x_pos), depth))
-        temp = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
-        flux = np.asarray(uw.function.global_evaluate(-darcy.darcy_flux[1], points)).reshape(-1)
-        projected_flux = np.asarray(
-            uw.function.global_evaluate(velocity.sym[1], points)
-        ).reshape(-1)
-        # Exact only in the uniform case. In the two-material case these
-        # profiles are the 1D limits obtained by omitting lateral conduction.
-        column_reference = np.expm1(expected_flux * depth) / np.expm1(-expected_flux)
-        columns.append(np.column_stack((
-            points, temp, column_reference, flux, np.full_like(depth, expected_flux), projected_flux,
-        )))
-    return np.vstack(columns)
+tempAdvDiff.petsc_options["snes_converged_reason"] = None
+tempAdvDiff.petsc_options["snes_monitor"] = None
+
+# darcy.petsc_options.delValue("ksp_monitor")
+tempAdvDiff.petsc_options["snes_rtol"] = 1.0e-8  
+tempAdvDiff.petsc_options["ksp_rtol"] = 1.0e-8 
 # -
 
-# + tags=["active-ipynb"]
-# profile = compare_columns(temperature, velocity, darcy, uniform)
-# profile[::20]
-# -
+# #### Solve
 
-# ## Plot the temperature transects
-#
-# Plot Underworld3 and reference temperatures for each column.
-
-# + tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
-#
-# fig, ax = plt.subplots()
-# for column in np.unique(profile[:, 0]):
-#     transect = profile[profile[:, 0] == column]
-#     line, = ax.plot(transect[:, 1], transect[:, 2], label=f"Underworld3, x={column:g}")
-#     ax.plot(transect[:, 1], transect[:, 3], "--", color=line.get_color(),
-#             label=f"1D reference, x={column:g}")
-# ax.set(xlabel="Vertical position", ylabel="Temperature")
-# ax.legend()
-# plt.show()
-# -
-
-# ## Command-line entry point
-#
-# The CLI and regression tests call the same stages used above.
+tempAdvDiff.solve()
 
 # +
-def solve(resolution=40, *, uniform=False):
-    """Return temperatures and vertical fluxes on two interior transects."""
-    mesh, pressure, velocity, temperature = create_fields(resolution)
-    darcy = configure_darcy(mesh, pressure, velocity, uniform)
-    darcy.solve()
-    heat = configure_heat(mesh, temperature, velocity)
-    heat.solve()
-    return compare_columns(temperature, velocity, darcy, uniform)
+### Visualise the result
+
+if show_plot and uw.mpi.size == 1:
+
+    import pyvista as pv
+
+    v_soln = gw_v_soln
+    p_soln = gw_p_soln
+
+    pv.global_theme.window_size = [1250, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    usol = v_soln.data.copy()
+
+    pvmesh.point_data["T"] = uw.function.evaluate(t_soln.sym, mesh.X.coords, mesh.N)
+    pvmesh.point_data["K"] = uw.function.evaluate(kFunc, mesh.X.coords, mesh.N)
+    # pvmesh.point_data["S"]  = uw.function.evaluate(sympy.log(v_soln.fn.dot(v_soln.fn)), mesh.data)
+
+    arrow_loc = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_loc[:, 0:2] = v_soln.coords[...]
+
+    arrow_length = np.zeros((v_soln.coords.shape[0], 3))
+    arrow_length[:, 0:2] = usol[...]
+
+    # point sources at cell centres
+
+    points = np.zeros((mesh._centroids.shape[0], 3))
+    points[:, 0] = mesh._centroids[:, 0]
+    points[:, 1] = mesh._centroids[:, 1]
+    point_cloud = pv.PolyData(points[::3])
+
+    v_vectors = np.zeros((mesh.data.shape[0], 3))
+    v_vectors[:, 0:2] = uw.function.evaluate(v_soln.fn, mesh.data)
+    pvmesh.point_data["V"] = v_vectors
+
+    pvstream = pvmesh.streamlines_from_source(
+        point_cloud,
+        vectors="V",
+        integrator_type=45,
+        integration_direction="both",
+        max_steps=1000,
+        max_time=0.1,
+        initial_step_length=0.001,
+        max_step_length=0.01,
+    )
+
+    pl = pv.Plotter()
+
+    pl.add_mesh(
+        pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="T", use_transparency=False, opacity=1.0
+    )
+
+    pl.add_mesh(pvstream, line_width=10.0)
+
+    pl.add_arrows(arrow_loc, arrow_length, mag=0.000005, opacity=0.75)
+
+    pl.show(cpos="xy")
 # -
 
+# #### Check the solution with the analytical version
+
 # +
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolution", type=int, default=40, help="Elements in the vertical direction")
-    parser.add_argument("--uniform", action="store_true", help="Use the one-dimensional reference case")
-    parser.add_argument("--output", type=Path, default=Path("groundwater-heat.csv"))
-    args = parser.parse_args()
-    if args.resolution < 4:
-        parser.error("--resolution must be at least 4")
-    profile = solve(args.resolution, uniform=args.uniform)
+sample_y = np.arange(-0.01, -1, -0.01)
+sample_x = 0.5 + np.zeros_like(sample_y)
+
+coords0 = np.vstack([sample_x, sample_y]).T
+coords1 = np.vstack([sample_x+1.5, sample_y]).T
+
+
+# -
+
+def analyticsol(y):
+    qp = coeff * maxHydDiff / thermalDiff * Storage * (maxgwpressure)
+    
+    if qp == 0.:
+        return -y
+    else:
+        return (sympy.exp(qp*y) - 1.) / (sympy.exp(-qp) -1. )
+
+
+# +
+n = 101
+arrY = np.linspace(-1.,0.,n)
+arrT = np.zeros(n)
+
+### Can also be run in parallel (?)
+
+import matplotlib.pyplot as plt
+
+if uw.mpi.rank == 0:
+    plt.clf()
+
+for xpos in [0.,1.,maxX]:
+    arrT = np.zeros(n)
+    arrT = uw.function.evaluate(t_soln.sym, np.vstack([np.zeros_like(arrY)+xpos,arrY]).T).flatten()
+
     if uw.mpi.rank == 0:
-        np.savetxt(args.output, profile, delimiter=",", comments="",
-                   header=("x,y,temperature,reference_1d_temperature,vertical_flux,"
-                           "exact_vertical_flux,projected_vertical_flux"))
+        plt.plot(arrT,arrY,label="x=%i" %xpos)
+
+
+# Analytic Solution
+if uw.mpi.rank == 0:
+    n = 50
+    arrY = np.linspace(-1.,0.,n)
+    arrAnalytic = np.zeros(n)
+    for i in range(n):
+        arrAnalytic[i] = analyticsol(arrY[i])
+
+    plt.scatter(arrAnalytic,arrY,label="Analytic Advection",lw=0,c="Blue")
+    plt.scatter(-1. * arrY,arrY, label="Analytic Non-Advect",lw=0,c="Black")
+
+    plt.legend(loc=0,frameon=False)
+    plt.xlabel('Temperature')
+    plt.ylabel('Depth')
+
+    plt.xlim(0,1)
+    plt.ylim(-1,0)
+    plt.title('Temperature Profiles')
+    if show_plot and uw.mpi.size == 1:
+        plt.show()
+
+    # plt.savefig("Geotherms.pdf")
 # -
 
-# + tags=["active-py"]
-if __name__ == "__main__":
-    main()
-# -
+# x = 0, where the temp field is altered by the gw flow due to the high hydraulic conductivity <br>
+# x = 1, the interface between the high (x < 1) and low (x > 1) hydraulic conductivity (and the flow field) <br>
+# x = 2, the area with low hydrauilic conductivity
+
+if show_plot and uw.mpi.size == 1:
+    x = np.linspace(minX, maxX, 201)
+    y = np.zeros_like(x)+0.5
+
+    vel_y = uw.function.evaluate(gw_v_soln.sym[1], np.vstack([x,y]).T).flatten()
+
+    plt.plot(x, vel_y)
+    plt.xlabel('x coord')
+    plt.ylabel('y velocity')
+
+

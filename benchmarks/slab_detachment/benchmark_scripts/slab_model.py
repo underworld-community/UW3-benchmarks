@@ -1,281 +1,654 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # Slab detachment
+# # The slab detachment benchmark
 #
-# Compare the initial slab width with the width after the first time step.
-# The short linear run checks initialization and early thinning.
-#
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Scaling and benchmark inputs
+# Slab detachment benchark, as outlined  [Schmalholz, 2011](https://www.sciencedirect.com/science/article/pii/S0012821X11000252?casa_token=QzaaLiBMuiEAAAAA:wnpjH88ua6bj73EAjkoqmtiY5NWi9SmH7GSjvwvY_LNJi4CLk6vptoN93xM1kyAwdWa2rnbxa-U) and [Glerum et al., 2018](https://se.copernicus.org/articles/9/267/2018/se-9-267-2018.pdf)
+# - [ASPECT benchmark](https://aspect-documentation.readthedocs.io/en/latest/user/benchmarks/benchmarks/slab_detachment/doc/slab_detachment.html)
 
 # %%
-"""A dense slab necks as it sinks into a less viscous mantle."""
-
-import argparse
-import csv
-from pathlib import Path
-
-from mpi4py import MPI
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
+from petsc4py import PETSc
+import underworld3 as uw
 import numpy as np
 import sympy
-import underworld3 as uw
+import pyvista as pv
 
-HEIGHT_M = 660_000.0
-HEIGHT_KM = HEIGHT_M / 1_000
-WIDTH_KM = 1_000.0
-REFERENCE_SPEED = 1e-11
-REFERENCE_VISCOSITY = 1e22
-MANTLE_VISCOSITY = 1e21 / REFERENCE_VISCOSITY
-TIME_SCALE_S = HEIGHT_M / REFERENCE_SPEED
-STRESS_SCALE = REFERENCE_VISCOSITY / TIME_SCALE_S
-GRAVITY = 9.81
-TRACER_COUNT = 20
-
-# %% tags=["active-ipynb"]
-# # The short linear run is convenient for inspecting the setup.
-# cell_size_km = 20
-# steps = 1
-# nonlinear = False
-
-# %% [markdown]
-# ## Create the mesh and variables
-#
-# Use the 1,000 km by 660 km box from the reference setup. The computational
-# coordinates are scaled by the box height.
+import glob
+import os
 
 # %%
-def make_slab_mesh(cell_size_km):
-    mesh = uw.meshing.StructuredQuadBox(
-        elementRes=(int(WIDTH_KM / cell_size_km), int(HEIGHT_KM / cell_size_km)),
-        minCoords=(0, 0),
-        maxCoords=(WIDTH_KM / HEIGHT_KM, 1),
-    )
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    return mesh, velocity, pressure
+options = PETSc.Options()
 
-# %% tags=["active-ipynb"]
-# mesh, velocity, pressure = make_slab_mesh(cell_size_km)
 
-# %% [markdown]
-# ## Set up Stokes flow and boundary conditions
-#
-# The sidewalls are no-slip. The top and bottom are impermeable and free-slip.
+options["snes_converged_reason"] = None
+options["snes_monitor_short"] = None
+
+sys = PETSc.Sys()
+sys.pushErrorHandler("traceback")
 
 # %%
-def make_slab_solver(mesh, velocity, pressure):
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    stokes.add_dirichlet_bc((0.0, 0.0), "Left")
-    stokes.add_dirichlet_bc((0.0, 0.0), "Right")
-    stokes.add_dirichlet_bc((None, 0.0), "Top")
-    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
-    stokes.tolerance = 1e-5
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes
+params = uw.Params(
+    uw_res          = 20,
+    uw_n_steps      = 10,
+    uw_swarm_gpc    = 2,
+    uw_recycle_rate = 0,
+    uw_linear       = False,  # False for NL version
+    uw_tolerance    = 1e-5,
+)
 
-# %% tags=["active-ipynb"]
-# stokes = make_slab_solver(mesh, velocity, pressure)
+res          = params.uw_res
+nsteps       = params.uw_n_steps
+swarmGPC     = params.uw_swarm_gpc
+recycle_rate = params.uw_recycle_rate
+linear       = params.uw_linear
+tolerance    = params.uw_tolerance
 
-# %% [markdown]
-# ## Assign materials and seed the edge tracers
-#
-# The material swarm marks the dense lid and slab. Separate passive tracer
-# lines start on the two sides of the 80 km slab.
+show_plot = False
 
 # %%
-def make_slab_materials(mesh):
-    swarm = uw.swarm.Swarm(mesh)
-    material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
-    swarm.populate(fill_param=2)
-    x, y = np.asarray(swarm.coords).T * HEIGHT_KM
-    slab = (y >= 580) | ((y >= 330) & (x >= 460) & (x <= 540))
-    with swarm.access(material):
-        material.data[:, 0] = slab.astype(int)
-    return swarm, material
-
-
-def make_edge_tracers(mesh):
-    tracer_y = np.linspace(580, 330, TRACER_COUNT) / HEIGHT_KM
-    left_swarm, right_swarm = uw.swarm.Swarm(mesh), uw.swarm.Swarm(mesh)
-    for tracers, edge_x in ((left_swarm, 460), (right_swarm, 540)):
-        tracer_x = np.full_like(tracer_y, edge_x / HEIGHT_KM)
-        tracers.add_particles_with_coordinates(np.column_stack([tracer_x, tracer_y]))
-    return left_swarm, right_swarm
-
-# %% tags=["active-ipynb"]
-# swarm, material = make_slab_materials(mesh)
-# left_swarm, right_swarm = make_edge_tracers(mesh)
-
-# %% [markdown]
-# ## Apply buoyancy and solve the initial linear system
-#
-# The density contrast drives sinking. A constant slab viscosity initializes
-# the flow before selecting the rheology for the timestep loop.
+outputPath = f'./output/slabDetachment_res={res}km_recycleRate={recycle_rate}/'
 
 # %%
-def initialize_slab(stokes, material):
-    density_force = GRAVITY * HEIGHT_M / STRESS_SCALE
-    force = material.createMask([3150 * density_force, 3300 * density_force])
-    stokes.bodyforce = sympy.Matrix([0, -force])
-    params = stokes.constitutive_model.Parameters
-    initial_viscosity = material.createMask([MANTLE_VISCOSITY, 1e24 / REFERENCE_VISCOSITY])
-    params.shear_viscosity_0 = initial_viscosity
-    stokes.saddle_preconditioner = 1 / initial_viscosity
-    stokes.solve(zero_init_guess=True)
-    if not stokes.has_solution:
-        raise RuntimeError("Stokes initialization did not converge")
+reload = False
 
-# %% tags=["active-ipynb"]
-# initialize_slab(stokes, material)
-
-# %% [markdown]
-# ## Choose the evolved slab rheology
-#
-# The nonlinear variant uses the original power-law exponent of 4 and
-# viscosity bounds of 10²¹ and 10²⁵ Pa s.
-
-# %%
-def set_slab_rheology(stokes, material, nonlinear):
-    params = stokes.constitutive_model.Parameters
-    if nonlinear:
-        # The n=4 power law and viscosity bounds from the original model.
-        prefactor = 4.75e11 / (STRESS_SCALE * TIME_SCALE_S**0.25)
-        power_law = prefactor * stokes.Unknowns.Einv2**(-0.75)
-        slab_viscosity = sympy.Max(
-            sympy.Min(power_law, 1e25 / REFERENCE_VISCOSITY), MANTLE_VISCOSITY
-        )
+if uw.mpi.rank == 0:
+    # checking if the directory exist or not.
+    if os.path.exists(outputPath):
+        swarm_xmf_files = list(glob.iglob(outputPath + 'swarm*xmf'))
+        if swarm_xmf_files:
+            reload = True
+            restart_step = os.path.basename(max(swarm_xmf_files, key=os.path.getctime))[-9:-4]
+            pv_mesh_data = pv.XdmfReader(outputPath + f'step_{restart_step}.xdmf').read()
+            time_d =  pv_mesh_data['time_time'][0]
+        else:
+            # Directory exists but no restart files — start fresh
+            step = 0
+            time = 0.
+            restart_step = -1
     else:
-        slab_viscosity = 2e23 / REFERENCE_VISCOSITY
-    viscosity = material.createMask([MANTLE_VISCOSITY, slab_viscosity])
-    params.shear_viscosity_0 = viscosity
-    stokes.saddle_preconditioner = 1 / viscosity
+        # if the demo_folder directory is not present then create it.
+        os.makedirs(outputPath)
 
-# %% tags=["active-ipynb"]
-# set_slab_rheology(stokes, material, nonlinear)
+        step = 0
+        time = 0.
+        restart_step = -1
+
+
 
 # %% [markdown]
-# ## Measure neck width and advance the solution
-#
-# Record the gap between the innermost tracers before and after advection.
-# Each step solves Stokes flow and moves the swarms by half the estimated
-# timestep.
+# #### Set up scaling of model
 
 # %%
-def tracer_statistics(swarm):
-    """Find the neck diagnostic and centroid with all ranks contributing."""
-    coords = np.asarray(swarm.coords)
-    comm = uw.mpi.comm
-    count = comm.allreduce(len(coords), op=MPI.SUM)
-    if not count:
-        raise RuntimeError("No slab-edge tracers remain in the domain")
-    min_x = comm.allreduce(float(coords[:, 0].min(initial=np.inf)), op=MPI.MIN)
-    max_x = comm.allreduce(float(coords[:, 0].max(initial=-np.inf)), op=MPI.MAX)
-    mean = comm.allreduce(coords.sum(axis=0), op=MPI.SUM) / count
-    return min_x, max_x, mean, count
+# import unit registry to make it easy to convert between units
+u = uw.scaling.units
 
-
-def evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps):
-    seconds_per_myr = float((1 * uw.units.megayear).to("second").magnitude)
-    elapsed = 0.0
-    for step in range(steps + 1):
-        _, left_edge, left_mean, left_count = tracer_statistics(left_swarm)
-        right_edge, _, right_mean, right_count = tracer_statistics(right_swarm)
-        yield {
-            "step": step,
-            "time_myr": elapsed * TIME_SCALE_S / seconds_per_myr,
-            "neck_width_km": (right_edge - left_edge) * HEIGHT_KM,
-            "midpoint_x_km": 0.5 * (left_edge + right_edge) * HEIGHT_KM,
-            "mean_tracer_y_km": 0.5 * (left_mean[1] + right_mean[1]) * HEIGHT_KM,
-            "left_tracer_count": left_count,
-            "right_tracer_count": right_count,
-        }
-        if step == steps:
-            break
-
-        stokes.solve(zero_init_guess=False)
-        if not stokes.has_solution:
-            raise RuntimeError(f"Stokes solve failed at step {step}")
-        dt = 0.5 * stokes.estimate_dt()
-        for particles in (swarm, left_swarm, right_swarm):
-            particles.advection(velocity.sym, dt, corrector=False, evalf=True)
-        elapsed += dt
-
-# %% tags=["active-ipynb"]
-# diagnostics = list(evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps))
-# diagnostics
-
-# %% [markdown]
-# ## Plot the neck width through time
-
-# %% tags=["active-ipynb"]
-# if uw.mpi.rank == 0:
-#     import matplotlib.pyplot as plt
-#
-#     fig, ax = plt.subplots()
-#     ax.plot(
-#         [row["time_myr"] for row in diagnostics],
-#         [row["neck_width_km"] for row in diagnostics],
-#         marker="o",
-#     )
-#     ax.set(xlabel="Time (Myr)", ylabel="Neck width (km)")
-#     plt.show()
-
-# %% [markdown]
-# ## Reusable benchmark runner
-#
-# The script and numerical tests compose the same stages as the notebook.
+### make scaling easier
+ndim = uw.scaling.non_dimensionalise
+nd   = uw.scaling.non_dimensionalise
+dim  = uw.scaling.dimensionalise 
 
 # %%
-def run_slab(cell_size_km=20, steps=1, *, nonlinear=False):
-    """Run from the original initial condition and yield per-step diagnostics."""
-    mesh, velocity, pressure = make_slab_mesh(cell_size_km)
-    stokes = make_slab_solver(mesh, velocity, pressure)
-    swarm, material = make_slab_materials(mesh)
-    left_swarm, right_swarm = make_edge_tracers(mesh)
-    initialize_slab(stokes, material)
-    set_slab_rheology(stokes, material, nonlinear)
-    yield from evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps)
+### set reference values
+velocity     = 1e-11 * u.meter / u.second
+model_height = 660.  * u.kilometer
+bodyforce    = 3300  * u.kilogram / u.metre**3 * 9.81 * u.meter / u.second**2
+mu           = 1e22  * u.pascal * u.second
 
-# %% [markdown]
-# ## Command-line entry point
+KL = model_height
+Kt = KL / velocity
+# KM = bodyforce * KL**2 * Kt**2
+KM = mu * KL * Kt
+
+
+scaling_coefficients  = uw.scaling.get_coefficients()
+
+scaling_coefficients["[length]"] = KL
+scaling_coefficients["[time]"] = Kt
+scaling_coefficients["[mass]"]= KM
+
+scaling_coefficients
 
 # %%
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cell-size-km", type=float, default=20)
-    parser.add_argument("--steps", type=int, default=1)
-    parser.add_argument("--nonlinear", action="store_true", help="Use the original n=4 slab rheology")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "output" / "metrics.csv")
-    args = parser.parse_args()
-    if not 0 < args.cell_size_km <= 40:
-        parser.error("cell size must be positive and no greater than 40 km to resolve the slab")
-    if args.steps < 1:
-        parser.error("steps must be positive")
+ND_gravity = nd( 9.81 * u.meter / u.second**2 )
 
-    rows = list(run_slab(args.cell_size_km, args.steps, nonlinear=args.nonlinear))
-    if uw.mpi.rank == 0:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=rows[0])
-            writer.writeheader()
-            writer.writerows(rows)
-        print(f"Wrote {args.output}")
+# %%
+ND_gravity * nd(3.3e3*u.kilogram/u.meter**3)
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+# %%
+### add material index
+BGIndex = 0
+SlabIndex = 1
+
+# %% [markdown]
+# Set up dimensions of model and sinking block
+
+# %%
+xmin, xmax = 0., ndim(1000*u.kilometer)
+ymin, ymax = 0., ndim(660*u.kilometer)
+
+
+
+# %%
+resx = int(1000 / res)
+resy = int(660 / res)
+
+# %%
+if uw.mpi.rank == 0:
+    print(f'')
+    print(f'resx: {resx}')
+    print(f'resy: {resy}')
+    print(f'proc: {uw.mpi.size}')
+    print(f'')
+
+# %% [markdown]
+# ### Create mesh
+
+# %%
+# mesh = uw.meshing.UnstructuredSimplexBox(minCoords=(xmin, ymin), maxCoords=(xmax, ymax), cellSize=1.0 / resy, regular=False)
+
+
+mesh = uw.meshing.StructuredQuadBox(elementRes =(int(resx),int(resy)),
+                                    minCoords=(xmin,ymin), 
+                                    maxCoords=(xmax,ymax))
+
+# check the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # with mesh1.access():
+        # usol = stokes.u.data.copy()
+
+
+    pl = pv.Plotter(window_size=(750, 750))
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+
+    pl.show(cpos="xy")
+
+
+# %% [markdown]
+# ### Create Stokes object
+
+# %%
+v = uw.discretisation.MeshVariable('U',    mesh,  mesh.dim, degree=2 )
+# p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1 )
+p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1,  continuous=True)
+
+### Create mesh variables to project stuff onto
+strain_rate_inv2 = uw.discretisation.MeshVariable("SR", mesh, 1, degree=2)
+dev_stress_inv2 = uw.discretisation.MeshVariable("stress", mesh, 1, degree=1)
+node_viscosity = uw.discretisation.MeshVariable("viscosity", mesh, 1, degree=1)
+
+timeField      = uw.discretisation.MeshVariable("time", mesh, 1, degree=1)
+materialField  = uw.discretisation.MeshVariable("material", mesh, 1, degree=1)
+
+
+# %%
+stokes = uw.systems.Stokes(mesh, velocityField=v, pressureField=p )
+
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+
+# %% [markdown]
+# #### Setup swarm
+
+# %%
+swarm     = uw.swarm.Swarm(mesh=mesh, recycle_rate=recycle_rate)
+
+### Material index swarm with 2 indicies (crust and mantle)
+material  = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
+
+
+
+# %%
+if reload == False: 
+    swarm.populate(fill_param=swarmGPC)
+    for i in [material]:
+            i.data[:] = BGIndex
+            i.data[(swarm.data[:,1] >= ndim((660-80) * u.kilometer))] = SlabIndex
+
+            i.data[(swarm.data[:,1] >= ndim((660-(250+80)) * u.kilometer)) & 
+                   (swarm.data[:,0] >= ndim((500-40)*u.kilometer)) &
+                   (swarm.data[:,0] <= ndim((500+40)*u.kilometer))] = SlabIndex
+
+else:
+    pv_swarm_data = pv.XdmfReader(outputPath + f'swarm_{restart_step}.xmf').read()
+
+    swarm.add_particles_with_coordinates(np.ascontiguousarray( pv_swarm_data.points[:,0:2] ))
+
+    material.data[:,0] = pv_swarm_data['material']
+
+    time = nd(time_d*u.megayear)
+    step = int(restart_step)
+    
+
+
+# %%
+# check the mesh if in a notebook / serial
+if show_plot and uw.mpi.size == 1:
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # with mesh1.access():
+        # usol = stokes.u.data.copy()
+
+
+    pl = pv.Plotter(window_size=(750, 750))
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_mesh(
+    #     pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="T", use_transparency=False, opacity=0.5
+    # )
+
+    points = np.zeros((swarm.data.shape[0], 3))
+    points[:, 0] = swarm.data[:, 0]
+    points[:, 1] = swarm.data[:, 1]
+
+    point_cloud = pv.PolyData(points)
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+    pl.add_points(point_cloud, render_points_as_spheres=False, point_size=5, opacity=0.5)
+
+    # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+    # pl.add_points(pdata)
+
+    pl.show(cpos="xy")
+
+# %% [markdown]
+# ##### Additional mesh vars to save
+
+# %%
+nodal_strain_rate_inv2 = uw.systems.Projection(mesh, strain_rate_inv2)
+nodal_strain_rate_inv2.uw_function = stokes.Unknowns.Einv2
+nodal_strain_rate_inv2.smoothing = 0.
+nodal_strain_rate_inv2.petsc_options.delValue("ksp_monitor")
+
+nodal_visc_calc = uw.systems.Projection(mesh, node_viscosity)
+nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+nodal_visc_calc.smoothing = 0.
+nodal_visc_calc.petsc_options.delValue("ksp_monitor")
+
+
+nodal_tau_inv2 = uw.systems.Projection(mesh, dev_stress_inv2)
+nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+nodal_tau_inv2.smoothing = 0.
+nodal_tau_inv2.petsc_options.delValue("ksp_monitor")
+
+# matProj = uw.systems.Projection(mesh, materialField)
+# matProj.uw_function = materialVariable.sym[0]
+# matProj.smoothing = 0.
+# matProj.petsc_options.delValue("ksp_monitor")
+
+
+### create function to update fields
+def updateFields(time):
+
+    with mesh.access(timeField):
+        timeField.data[:,0] = dim(time, u.megayear).m
+
+    nodal_strain_rate_inv2.solve()
+
+    
+    # matProj.uw_function = materialVariable.sym[0] 
+    # matProj.solve(_force_setup=True)
+
+
+    nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+    nodal_visc_calc.solve(_force_setup=True)
+
+    nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+    nodal_tau_inv2.solve(_force_setup=True)
+
+
+# %% [markdown]
+# ##### Create fig function to visualise mat
+
+# %%
+def plot_mat():
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    points = np.zeros((swarm.data.shape[0],3))
+    points[:,0] = swarm.data[:,0]
+    points[:,1] = swarm.data[:,1]
+    points[:,2] = 0.0
+
+    point_cloud = pv.PolyData(points)
+    
+    ### create point cloud for passive tracers
+    passiveCloud_L = pv.PolyData(np.vstack((passiveSwarm_L.data[:,0],passiveSwarm_L.data[:,1], np.zeros(len(passiveSwarm_L.data)))).T)
+
+    passiveCloud_R = pv.PolyData(np.vstack((passiveSwarm_R.data[:,0],passiveSwarm_R.data[:,1], np.zeros(len(passiveSwarm_R.data)))).T)
+
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+
+
+
+    pl = pv.Plotter(notebook=True)
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_points(point_cloud, color="Black",
+    #                   render_points_as_spheres=False,
+    #                   point_size=2.5, opacity=0.75)       
+
+
+
+    pl.add_mesh(point_cloud, cmap="coolwarm", edge_color="Black", show_edges=False, scalars="M",
+                        use_transparency=False, opacity=0.95)
+    
+    ### add points of passive tracers
+    pl.add_mesh(passiveCloud_L, color='black', show_edges=True,
+                    use_transparency=False, opacity=0.95)
+    
+    pl.add_mesh(passiveCloud_R, color='black', show_edges=True,
+                    use_transparency=False, opacity=0.95)
+
+
+
+    pl.show(cpos="xy")
+
+
+# %% [markdown]
+# #### Boundary conditions
+
+# %%
+sol_vel = sympy.Matrix([0., 0.])
+
+# No slip left & right & free slip top & bottom
+stokes.add_dirichlet_bc( sol_vel, "Left",  [0,1] ) 
+stokes.add_dirichlet_bc( sol_vel, "Right",  [0,1] )
+stokes.add_dirichlet_bc( sol_vel, "Top",  [1] )  
+stokes.add_dirichlet_bc( sol_vel, "Bottom",  [1] )
+
+
+
+
+# %% [markdown]
+# ### Add a passive tracer(s)
+
+# %%
+passiveSwarm_L = uw.swarm.Swarm(mesh)
+
+passiveSwarm_R = uw.swarm.Swarm(mesh)
+
+if reload == False:
+    y = np.linspace(nd((660-80)*u.kilometer), nd((660-330)*u.kilometer), 20)
+    
+    x0 = np.zeros_like(y) + nd((500-40)*u.kilometer)
+    
+    x1 = np.zeros_like(y) + nd((500+40)*u.kilometer)
+    tracers_L = np.vstack([x0,y]).T
+    tracers_R = np.vstack([x1,y]).T
+
+    passiveSwarm_L.add_particles_with_coordinates(np.ascontiguousarray(tracers_L))
+
+
+    passiveSwarm_R.add_particles_with_coordinates(np.ascontiguousarray(tracers_R))
+
+else:
+    pv_swarm_L = pv.XdmfReader(outputPath + f'PT_L_{restart_step}.xmf').read()
+
+    passiveSwarm_L.add_particles_with_coordinates(np.ascontiguousarray( pv_swarm_L.points[:,0:2] ))
+
+    pv_swarm_R = pv.XdmfReader(outputPath + f'PT_R_{restart_step}.xmf').read()
+
+    passiveSwarm_R.add_particles_with_coordinates(np.ascontiguousarray( pv_swarm_R.points[:,0:2] ))
+
+
+
+# %% [markdown]
+# #### Visualise swarm and passive tracers
+
+# %%
+if show_plot and uw.mpi.size == 1:
+    plot_mat()
+
+# %% [markdown]
+# #### Set up density and viscosity of materials
+
+# %%
+### set density of materials
+densityBG     = nd(3150* u.kilogram / u.metre**3)
+densitySlab   = nd(3300* u.kilogram / u.metre**3)
+
+# %%
+density_fn = material.createMask([densityBG, densitySlab])
+
+# %%
+stokes.bodyforce = sympy.Matrix([0, -1 * ND_gravity * density_fn])
+
+stokes.bodyforce
+
+# %% [markdown]
+# ### set some petsc options
+
+# %%
+# Set solve options here (or remove default values
+# stokes.petsc_options["ksp_monitor"] = None
+
+if uw.mpi.size == 1:
+    stokes.petsc_options['pc_type'] = 'lu'
+
+stokes.tolerance = tolerance
+
+### see the SNES output
+stokes.petsc_options["snes_converged_reason"] = None
+
+# %% [markdown]
+# ### Initial linear solve
+
+# %%
+### linear solve
+
+viscosity_L_fn = material.createMask([nd(1e21*u.pascal*u.second),
+                                      nd(1e24*u.pascal*u.second)])
+
+
+
+
+stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity_L_fn
+stokes.saddle_preconditioner = 1.0 / viscosity_L_fn
+
+
+# %%
+stokes.solve(zero_init_guess=False)
+
+# %% [markdown]
+# #### Introduce NL viscosity
+#
+# ##### Viscosity is limited betweeen 10$^{21}$ and 10$^{25}$ Pa S
+#
+#
+# - $\eta_s = \eta_0 \, \dot\varepsilon^{1/n-1} $
+# - n = 4
+# - $\eta_0=4.75\times 10^{11}\text{ Pa s} $
+
+# %%
+### Set constants for the viscosity and density of the sinker.
+viscBG        = nd(1e21*u.pascal*u.second)
+
+
+if linear == False: 
+    n = 4
+    Slab_visc      = nd(4.75e11*u.pascal*u.second**(1/n))
+
+    viscSlab = sympy.Max(sympy.Min(Slab_visc * sympy.Pow(stokes.Unknowns.Einv2, (1/n-1)), nd(1e25*u.pascal*u.second)), nd(1e21*u.pascal*u.second))
+
+
+else:
+    n = 1
+    Slab_visc      = nd(2e23*u.pascal*u.second)
+    viscSlab       = sympy.Max(sympy.Min(Slab_visc, nd(1e25*u.pascal*u.second)), nd(1e21*u.pascal*u.second))
+
+
+viscosity_mat_fn = material.createMask([viscBG,
+                                       viscSlab])
+    
+
+
+# %%
+stokes.constitutive_model.Parameters.shear_viscosity_0 
+
+# %%
+# ### add in material-based viscosity
+
+stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity_mat_fn
+stokes.saddle_preconditioner = 1.0 / viscosity_mat_fn
+
+
+
+# %% [markdown]
+# #### Save mesh to h5/xdmf file
+# Function to put in solver loop
+
+# %%
+def saveData(step, outputPath, time):
+
+    ### add mesh vars to viewer to save as one h5/xdmf file.
+    mesh.write_timestep("checkpoint", index=step, outputPath=outputPath,
+                        meshVars=[v, p, strain_rate_inv2, node_viscosity, timeField])
+
+    #### save the swarm and selected variables
+    swarm.write_timestep("checkpoint", "swarm", index=step, outputPath=outputPath)
+
+    passiveSwarm_L.write_timestep("checkpoint", "PT_L", index=step, outputPath=outputPath)
+    passiveSwarm_R.write_timestep("checkpoint", "PT_R", index=step, outputPath=outputPath)
+    
+
+
+# %%
+time_array = np.zeros(nsteps)*np.nan
+NeckWidth  = np.zeros(nsteps)*np.nan
+
+# %%
+if reload == True:
+    time_load = np.load(outputPath + f'modelTime-{res}km.npz')['arr_0']
+    time_array[:time_load.shape[0]] = nd(time_load* u.megayear)
+
+    width_load = np.load(outputPath + f'NeckWidth-{res}km.npz')['arr_0']
+    NeckWidth[:time_load.shape[0]] = nd(width_load*u.kilometer)
+
+    if uw.mpi.rank==0:
+        print('starting from:')
+        print(f"\n\nStep: {str(step).rjust(3)}, time: {dim(time, u.megayear).m:6.2f} Myr, Necking width:  {dim(NeckWidth[step], u.kilometer).m:6.2f} km \n\n")
+
+
+
+
+# %% [markdown]
+# ### Solver loop for multiple iterations
+
+# %%
+while step < nsteps:
+
+    ### Get the x coordinates of the passive tracers
+    PS_L =  uw.utilities.gather_data(passiveSwarm_L.data[:,0], bcast=True)
+
+    PS_R =  uw.utilities.gather_data(passiveSwarm_R.data[:,0], bcast=True)
+
+    L_xmax = PS_L.max()
+    R_xmin = PS_R.min()
+
+    #### calculate the minimum necking width
+    NeckWidth[step]    = R_xmin - L_xmax
+    time_array[step]   = time
+
+    ### print some stuff
+    if uw.mpi.rank==0:
+        print(f"\n\nStep: {str(step).rjust(3)}, time: {dim(time, u.megayear).m:6.2f} Myr, Necking width:  {dim(NeckWidth[step], u.kilometer).m:6.2f} km \n\n")
+
+    ### solve stokes
+    stokes.solve(zero_init_guess=False)
+    ### estimate dt
+    dt = 0.5 * stokes.estimate_dt()
+
+    ### save loop (after solve so mesh vars are initialised)
+    if step % 5 == 0 and step != restart_step:
+        if uw.mpi.rank==0:
+            print(f'\n\nSave data: \n\n')
+        ### update fields first
+        updateFields(time = time)
+        ### save mesh variables
+        saveData(step=step, outputPath=outputPath, time = time)
+
+        ### remove nan values, if any. Convert to km and Myr
+        NeckWidth_d = dim(NeckWidth[~np.isnan(NeckWidth)], u.kilometer)
+        time_array_d   = dim(time_array[~np.isnan(time_array)], u.megayear)
+        if uw.mpi.rank == 0:
+            np.savez_compressed(f'{outputPath}/NeckWidth-{res}km', NeckWidth_d.m)
+            np.savez_compressed(f'{outputPath}/modelTime-{res}km', time_array_d.m)
+
+    ### advect the swarm
+    swarm.advection(stokes.u.sym, dt, corrector=False, evalf=True)
+
+    passiveSwarm_L.advection(stokes.u.sym, dt, corrector=False, evalf=True)
+
+    passiveSwarm_R.advection(stokes.u.sym, dt, corrector=False, evalf=True)
+
+
+    step+=1
+    time+=dt
+
+# %% [markdown]
+# #### Check the results against the benchmark 
+
+# %%
+### remove nan values, if any. Convert to km and Myr
+NeckWidth_d = dim(NeckWidth[~np.isnan(NeckWidth)], u.kilometer)
+time_array_d   = dim(time_array[~np.isnan(time_array)], u.megayear)
+if uw.mpi.rank == 0:
+    np.savez_compressed(f'{outputPath}NeckWidth-{res}km', NeckWidth_d.m)
+    np.savez_compressed(f'{outputPath}modelTime-{res}km', time_array_d.m)
+
+# %%
+### remove nan values, if any. Convert to km and Myr
+NeckWidth_d = dim(NeckWidth[~np.isnan(NeckWidth)], u.kilometer)
+time_array_d   = dim(time_array[~np.isnan(time_array)], u.megayear)
+if uw.mpi.rank == 0:
+    np.savez_compressed(f'{outputPath}NeckWidth-{res}km', NeckWidth_d.m)
+    np.savez_compressed(f'{outputPath}modelTime-{res}km', time_array_d.m)
+
+
+if uw.mpi.rank==0:
+    print('Initial: t = {0:.3f}, w = {1:.3f}'.format(time_array_d[0], NeckWidth_d[0]))
+    print('Final:   t = {0:.3f}, w = {1:.3f}'.format(time_array_d[-1], NeckWidth_d[-1]))
+
+    
+if show_plot and uw.mpi.rank == 0:
+
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure()
+    fig.set_size_inches(12, 6)
+    ax = fig.add_subplot(1,1,1)
+    ax.plot(time_array_d.m, NeckWidth_d.m)
+    ax.set_xlabel('Time [Myr]')
+    ax.set_ylabel('Necking width [km]')
+
+    plt.ylim(0, 80)
+    plt.xlim(0, 40)
+    plt.grid()
+
+    plt.savefig(f'{outputPath}slabDetachment_res={res}km_NeckWidth.pdf', dpi=500)
+
+    plt.show()
+
+# %%
+if show_plot and uw.mpi.size == 1:
+    plot_mat()
+
+# %%
+
+# %%

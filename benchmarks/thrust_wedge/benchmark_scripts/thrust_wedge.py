@@ -1,85 +1,51 @@
 #!/usr/bin/env python
 # coding: utf-8
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
-"""Experimental thrust wedge model archived pending a validated yield law."""
-
 # %% [markdown]
-# # Thrust wedge tutorial
-#
-# See the [case README](../README.md) for open validation questions.
+# # Thust Wedge Tutorial
 #
 # [UW2 example](https://github.com/underworldcode/underworld2/blob/master/docs/UWGeodynamics/tutorials/Tutorial_10_Thrust_Wedges.ipynb)
 
 # %%
-import argparse
-from pathlib import Path
-import tempfile
-
-parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--output", type=Path, help="Path to a new output directory")
-# %% tags=["active-py"]
-args = parser.parse_args()
-
-# %% tags=["active-ipynb"]
-# args = argparse.Namespace(output=None)
-# notebook_path = Path.cwd() / "thrust_wedge.py"
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / "benchmark_scripts/thrust_wedge.py"
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / "benchmarks/thrust_wedge/benchmark_scripts/thrust_wedge.py"
-# __file__ = str(notebook_path.resolve(strict=True))
-
-# %%
-import math
-import os
-
-from mpi4py import MPI
 import numpy as np
+import os
+import math
 import sympy
-import underworld3
+
+from petsc4py import PETSc
+import underworld3 as uw
+from underworld3.systems import Stokes
 from underworld3.utilities import generateXdmf
 
+params = uw.Params(
+    uw_res_x     = 128,
+    uw_res_y     = 64,
+    uw_n_steps   = 50,
+    uw_tolerance = 1e-4,
+)
 
-# %% [markdown]
-# Create a fresh output directory for every run. All ranks use the same path.
-
-# %%
-comm = MPI.COMM_WORLD
-output_path = None
-output_error = None
-if comm.rank == 0:
-    try:
-        if args.output is None:
-            output_root = Path(__file__).resolve().parents[1] / "output"
-            output_root.mkdir(parents=True, exist_ok=True)
-            output_path = Path(tempfile.mkdtemp(prefix="run-", dir=output_root))
-        else:
-            output_path = args.output
-            output_path.mkdir(parents=True, exist_ok=False)
-    except OSError as exc:
-        output_error = str(exc)
-
-output_path, output_error = comm.bcast((output_path, output_error), root=0)
-if output_error is not None:
-    parser.error(f"cannot create a new output directory: {output_error}")
-
-expt_name = str(output_path) + os.sep
+xres      = params.uw_res_x
+yres      = params.uw_res_y
+max_steps = params.uw_n_steps
+tolerance = params.uw_tolerance
 
 
 # %%
-### For visualisation
-render = True
+expt_name = 'output/thrustWedge/'
+
+# Make output directory if necessary.
+if uw.mpi.rank == 0:
+    ### delete previous model run
+    if os.path.exists(expt_name):
+        for i in os.listdir(expt_name):
+            os.remove(expt_name + i)
+
+    ### create folder if not run before
+    if not os.path.exists(expt_name):
+        os.makedirs(expt_name)
+
+
+# %%
+show_plot = False
 
 
 # %%
@@ -92,12 +58,6 @@ render = True
 #    "pc_type": "lu",
 #    "pc_factor_mat_solver_type": "mumps",
 #}
-
-
-# %%
-from petsc4py import PETSc
-import underworld3 as uw
-from underworld3.systems import Stokes
 
 options = PETSc.Options()
 
@@ -112,7 +72,7 @@ u = uw.scaling.units
 
 ### make scaling easier
 ndim, nd = uw.scaling.non_dimensionalise, uw.scaling.non_dimensionalise
-dim  = uw.scaling.dimensionalise
+dim  = uw.scaling.dimensionalise 
 
 velocity     = 1 * u.centimeter / u.year
 model_length = 100. * u.kilometer
@@ -138,19 +98,16 @@ ymin, ymax = nd(-7 * u.kilometer), nd(9 * u.kilometer)
 # yres = 24
 # xres = yres * (round((xmax-xmin)/(ymax - ymin)))
 
-xres = 128
-yres = 64
-
 # %% [markdown]
 # ### Create mesh and mesh vars
 
 # %%
-mesh = uw.meshing.StructuredQuadBox(elementRes=(    xres,yres),
-                    minCoords =(xmin, ymin),
+mesh = uw.meshing.StructuredQuadBox(elementRes=(    xres,yres), 
+                    minCoords =(xmin, ymin), 
                     maxCoords =(xmax, ymax) )
 
-# mesh = uw.meshing.UnstructuredSimplexBox(
-#                     minCoords =(xmin, ymin),
+# mesh = uw.meshing.UnstructuredSimplexBox( 
+#                     minCoords =(xmin, ymin), 
 #                     maxCoords =(xmax, ymax),
 #                     cellSize=0.02)
 
@@ -180,13 +137,13 @@ stokes.constitutive_model = uw.systems.constitutive_models.ViscousFlowModel(v)
 # #### Solver for lithostatic pressure calc
 
 # %%
-lithoP_solver = uw.systems.SteadyStateDarcy(mesh, lithoP, vlithoP, solver_name='lithoP_solver')
+lithoP_solver = uw.systems.SteadyStateDarcy(mesh, lithoP, vlithoP)
 lithoP_solver.constitutive_model = uw.systems.constitutive_models.DiffusionModel(lithoP)
 lithoP_solver.constitutive_model.Parameters.diffusivity = 1e-6
 lithoP_solver.petsc_options.delValue("ksp_monitor")
 
 
-def determine_lithostatic_pressure(bodyforce, solver=lithoP_solver):
+def determine_lithostatic_pressure(bodyforce, solver=lithoP_solver): 
     solver.f = 0.
     solver.s = bodyforce
     solver.add_dirichlet_bc(0.0, "Top")
@@ -208,7 +165,7 @@ swarm  = uw.swarm.Swarm(mesh)
 ## # Add variable for material
 materialVariable      = swarm.add_variable(name="material", size=1, dtype=PETSc.IntType, proxy_degree=1)
 
-material              = uw.swarm.IndexSwarmVariable("M", swarm, indices=5, proxy_degree=1)
+material              = uw.swarm.IndexSwarmVariable("M", swarm, indices=5, proxy_degree=1) 
 
 strain                = swarm.add_variable(name="strain", size=1, dtype=PETSc.RealType, proxy_degree=1)
 
@@ -220,8 +177,8 @@ swarm.populate(4)
 
 # with swarm.access(swarm.particle_coordinates):
 #     factor = 0.5*boxLength/n_els/ppcell
-#     swarm.particle_coordinates.data[:] += factor*np.random.rand(*swarm.particle_coordinates.data.shape)
-
+#     swarm.data[:] += factor*np.random.rand(*swarm.data.shape)
+      
 
 
 # %% [markdown]
@@ -231,7 +188,7 @@ swarm.populate(4)
 surfaceSwarm = uw.swarm.Swarm(mesh)
 
 # %%
-x = np.linspace(mesh.data[:,0].min(), mesh.data[:,0].max(), 500 )
+x = np.linspace(mesh.X.coords[:,0].min(), mesh.X.coords[:,0].max(), 500 )
 y = np.zeros_like(x)
 
 # %%
@@ -281,39 +238,38 @@ def updateSR():
 
 def updateFields():
     updateSR()
-
+    
     update_density()
 
     ### update viscosity
     nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
     nodal_visc_calc.solve(_force_setup=True)
-
+    
     ### update material field from swarm
-    meshMat.uw_function = materialVariable.sym[0]
+    meshMat.uw_function = materialVariable.sym[0] 
     meshMat.solve(_force_setup=True)
 
 
 
 # %%
 def update_strain(dt, strain_var, healingRate=0.):
-
+    
     updateSR()
+    
+    ### rbf interpolate is quicker, does not produce negative results.
+    ### how does this work in parallel?
+    SR_swarm = strain_rate_inv2.rbf_interpolate(strain_var.swarm.data)[:,0] 
 
-    with swarm.access(strain):
-        ### rbf interpolate is quicker, does not produce negative results.
-        ### how does this work in parallel?
-        SR_swarm = strain_rate_inv2.rbf_interpolate(strain_var.swarm.data)[:,0]
+    ### function evaluate (projection) produces negative SR results
+    # SR_swarm = uw.function.evaluate(strain_rate_inv2.sym[0], strain_var.swarm.data)
 
-        ### function evaluate (projection) produces negative SR results
-        # SR_swarm = uw.function.evalf(strain_rate_inv2.sym[0], strain_var.swarm.data)
-
-        #### dt / SR
-        ### add the strain into the model
-        strain_var.data[:,0] += (dt * SR_swarm)
-        ### heal the strain at a given rate
-        strain_var.data[:,0] -= (dt * healingRate)
-        ### make sure the healing does not go below zero
-        strain_var.data[strain_var.data < 0] = 0.
+    #### dt / SR 
+    ### add the strain into the model
+    strain_var.data[:,0] += (dt * SR_swarm)
+    ### heal the strain at a given rate
+    strain_var.data[:,0] -= (dt * healingRate)
+    ### make sure the healing does not go below zero
+    strain_var.data[strain_var.data < 0] = 0.
 
 # %% [markdown]
 # ## Setup the material distribution
@@ -345,20 +301,19 @@ sed0_list = np.arange(top_pile, bottom_pile-layer_thickness, -2*layer_thickness)
 sed_list = np.arange(top_pile, bottom_pile-layer_thickness, -layer_thickness)
 
 # %%
-with swarm.access(materialVariable, material):
-    materialVariable.data[:] = airIndex
-    for i in sed_list:
-        if np.isin(i, sed0_list):
-            materialVariable.data[swarm.data[:,1] <= i] = sediment0
-        else:
-            materialVariable.data[swarm.data[:,1] <= i] = sediment1
+materialVariable.data[:] = airIndex
+for i in sed_list:
+    if np.isin(i, sed0_list):
+        materialVariable.data[swarm.data[:,1] <= i] = sediment0
+    else:
+        materialVariable.data[swarm.data[:,1] <= i] = sediment1
 
 
 
-    materialVariable.data[swarm.data[:,1] <= ymin+nd(1*u.kilometer)]   = fritionalBase
-    materialVariable.data[swarm.data[:,1] <= ymin+nd(0.5*u.kilometer)] = ridgidBase
+materialVariable.data[swarm.data[:,1] <= ymin+nd(1*u.kilometer)]   = fritionalBase
+materialVariable.data[swarm.data[:,1] <= ymin+nd(0.5*u.kilometer)] = ridgidBase
 
-    material.data[:,0] = materialVariable.data[:,0]
+material.data[:,0] = materialVariable.data[:,0]
 
 
 
@@ -370,31 +325,20 @@ with swarm.access(materialVariable, material):
 # %%
 def plot_mat():
 
-    import numpy as np
     import pyvista as pv
-    import vtk
 
-    pv.global_theme.background = 'white'
     # pv.global_theme.window_size = [750, 750]
-    pv.global_theme.antialiasing = True
-    pv.global_theme.jupyter_backend = 'panel'
-    pv.global_theme.smooth_shading = True
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
 
-
-    mesh.vtk("tempMsh.vtk")
-    pvmesh = pv.read("tempMsh.vtk")
-
-    with swarm.access():
-        points = np.zeros((swarm.data.shape[0],3))
-        points[:,0] = swarm.data[:,0]
-        points[:,1] = swarm.data[:,1]
-        points[:,2] = 0.0
+    points = np.zeros((swarm.data.shape[0],3))
+    points[:,0] = swarm.data[:,0]
+    points[:,1] = swarm.data[:,1]
+    points[:,2] = 0.0
 
     point_cloud = pv.PolyData(points)
 
 
-    with swarm.access():
-        point_cloud.point_data["M"] = materialVariable.data.copy()
+    point_cloud.point_data["M"] = materialVariable.data.copy()
 
 
 
@@ -404,7 +348,7 @@ def plot_mat():
 
     # pl.add_points(point_cloud, color="Black",
     #                   render_points_as_spheres=False,
-    #                   point_size=2.5, opacity=0.75)
+    #                   point_size=2.5, opacity=0.75)       
 
 
 
@@ -414,8 +358,8 @@ def plot_mat():
 
 
     pl.show(cpos="xy")
-
-if render == True:
+ 
+if show_plot:
     plot_mat()
 
 # %% [markdown]
@@ -442,36 +386,31 @@ stokes.bodyforce
 # %%
 def determine_lithostatic_pressure(dt):
     update_density()
-    if uw.mpi.rank == 0:
-        print('calculating lithostatic pressure')
+    uw.pprint(0, 'calculating lithostatic pressure')
 
     ### get original coords
-    with surfaceSwarm.access(surfaceSwarm.particle_coordinates):
-        x_old = uw.utilities.gather_data(surfaceSwarm.particle_coordinates.data[:,0], bcast=True)
-        y_old = uw.utilities.gather_data(surfaceSwarm.particle_coordinates.data[:,1], bcast=True)
+    x_old = uw.utilities.gather_data(surfaceSwarm.data[:,0], bcast=True)
+    y_old = uw.utilities.gather_data(surfaceSwarm.data[:,1], bcast=True)
 
     ### advect surface
-    with surfaceSwarm.access():
-        v_x = uw.utilities.gather_data(uw.function.evalf(v.sym[0], surfaceSwarm.data), bcast=True)
-        v_y = uw.utilities.gather_data(uw.function.evalf(v.sym[1], surfaceSwarm.data), bcast=True)
+    v_x = uw.utilities.gather_data(uw.function.evaluate(v.sym[0], surfaceSwarm.data), bcast=True)
+    v_y = uw.utilities.gather_data(uw.function.evaluate(v.sym[1], surfaceSwarm.data), bcast=True)
 
     x_new = x_old + (v_x*dt)
     y_new = y_old + (v_y*dt)
 
     ### create an interpolated surface from the new coordinates
     f = interp1d(x_new, y_new, kind='cubic', fill_value='extrapolate')
-
+    
     ### update the y coords only of the passive tracers
-    with surfaceSwarm.access(surfaceSwarm.particle_coordinates):
-        surfaceSwarm.particle_coordinates.data[:,1] = f(surfaceSwarm.particle_coordinates.data[:,0])
+    surfaceSwarm.data[:,1] = f(surfaceSwarm.data[:,0])
 
     ### calculate the density based on rho*g*h
-    with mesh.access(lithoP, density_proj):
-        rho = density_proj.data[:,0]
-        g = nd_gravity
-        h = f(lithoP.coords[:,0]) - lithoP.coords[:,1] ### dh between point and surface
-        lithoP.data[:,0] = rho  * g * h ### rho * g * h
-        lithoP.data[lithoP.data < 0] = nd(1*u.atmosphere)
+    rho = density_proj.data[:,0]
+    g = nd_gravity
+    h = f(lithoP.coords[:,0]) - lithoP.coords[:,1] ### dh between point and surface
+    lithoP.data[:,0] = rho  * g * h ### rho * g * h
+    lithoP.data[lithoP.data < 0] = nd(1*u.atmosphere)
 
 
 # %%
@@ -481,84 +420,78 @@ determine_lithostatic_pressure(dt=0)
 # determine_lithostatic_pressure(bodyforce=stokes.bodyforce, solver=lithoP_solver)
 
 # %%
-if uw.mpi.size == 1 and uw.is_notebook:
-    import matplotlib.pyplot as plt
-    with mesh.access(lithoP):
-        scatter = plt.scatter(lithoP.coords[:,0], lithoP.coords[:,1], c=lithoP.data)
-        plt.colorbar(scatter)
+if show_plot:
+    with uw.selective_ranks(0) as should_execute:
+        if should_execute:
+            import matplotlib.pyplot as plt
+            scatter = plt.scatter(lithoP.coords[:,0], lithoP.coords[:,1], c=lithoP.data)
+            plt.colorbar(scatter)
 
 # %%
-if uw.mpi.size == 1 and uw.is_notebook:
+if show_plot:
+    with uw.selective_ranks(0) as should_execute:
+        if should_execute:
 
-    import numpy as np
-    import pyvista as pv
-    import vtk
+            import pyvista as pv
 
-    pv.global_theme.background = "white"
-    pv.global_theme.window_size = [1250, 750]
-    pv.global_theme.antialiasing = True
-    pv.global_theme.jupyter_backend = "panel"
-    pv.global_theme.smooth_shading = True
+            pv.global_theme.window_size = [1250, 750]
+            pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
 
-    mesh.vtk("tmp_mesh.vtk")
-    pvmesh = pv.read("tmp_mesh.vtk")
+            usol = v.data.copy()
 
-    with mesh.access():
-        usol = v.data.copy()
+            pvmesh.point_data["P"] = uw.function.evaluate(lithoP.sym[0], mesh.X.coords, mesh.N)
 
-    pvmesh.point_data["P"] = uw.function.evalf(lithoP.sym[0], mesh.data, mesh.N)
+            arrow_loc = np.zeros((v.coords.shape[0], 3))
+            arrow_loc[:, 0:2] = v.coords[...]
 
-    arrow_loc = np.zeros((v.coords.shape[0], 3))
-    arrow_loc[:, 0:2] = v.coords[...]
+            arrow_length = np.zeros((v.coords.shape[0], 3))
+            arrow_length[:, 0:2] = usol[...]
 
-    arrow_length = np.zeros((v.coords.shape[0], 3))
-    arrow_length[:, 0:2] = usol[...]
+            # point sources at cell centres
 
-    # point sources at cell centres
+            points = np.zeros((mesh._centroids.shape[0], 3))
+            points[:, 0] = mesh._centroids[:, 0]
+            points[:, 1] = mesh._centroids[:, 1]
+            point_cloud = pv.PolyData(points[::3])
 
-    points = np.zeros((mesh._centroids.shape[0], 3))
-    points[:, 0] = mesh._centroids[:, 0]
-    points[:, 1] = mesh._centroids[:, 1]
-    point_cloud = pv.PolyData(points[::3])
+            v_vectors = np.zeros((mesh.data.shape[0], 3))
+            v_vectors[:, 0] = uw.function.evaluate(v.sym[0], mesh.X.coords, mesh.N)
+            v_vectors[:, 1] = uw.function.evaluate(v.sym[1], mesh.X.coords, mesh.N)
+            pvmesh.point_data["V"] = v_vectors
 
-    v_vectors = np.zeros((mesh.data.shape[0], 3))
-    v_vectors[:, 0] = uw.function.evalf(v.sym[0], mesh.data, mesh.N)
-    v_vectors[:, 1] = uw.function.evalf(v.sym[1], mesh.data, mesh.N)
-    pvmesh.point_data["V"] = v_vectors
+            pvstream = pvmesh.streamlines_from_source(
+                point_cloud,
+                vectors="V",
+                integrator_type=45,
+                integration_direction="both",
+                max_steps=1000,
+                max_time=0.2,
+                initial_step_length=0.001,
+                max_step_length=0.01,
+            )
 
-    pvstream = pvmesh.streamlines_from_source(
-        point_cloud,
-        vectors="V",
-        integrator_type=45,
-        integration_direction="both",
-        max_steps=1000,
-        max_time=0.2,
-        initial_step_length=0.001,
-        max_step_length=0.01,
-    )
+            pl = pv.Plotter()
 
-    pl = pv.Plotter()
+            pl.add_mesh(
+                pvmesh,
+                cmap="coolwarm",
+                edge_color="Black",
+                show_edges=False,
+                scalars="P",
+                use_transparency=False,
+                opacity=1.0,
+            )
 
-    pl.add_mesh(
-        pvmesh,
-        cmap="coolwarm",
-        edge_color="Black",
-        show_edges=False,
-        scalars="P",
-        use_transparency=False,
-        opacity=1.0,
-    )
+            pl.add_arrows(arrow_loc, arrow_length, mag=0.5, opacity=0.75)
 
-    pl.add_arrows(arrow_loc, arrow_length, mag=0.5, opacity=0.75)
+            # pl.add_mesh(pvstream, line_width=10.0)
 
-    # pl.add_mesh(pvstream, line_width=10.0)
-
-    pl.show(cpos="xy")
+            pl.show(cpos="xy")
 
 # %% [markdown]
 # ### Boundary conditions
 #
-# Free slip by only constraining one component of velocity
+# Free slip by only constraining one component of velocity 
 
 # %%
 flthick = nd(0.5*u.kilometer)#(nd(-1*u.kilometer)-nd(-0.5*u.kilometer))
@@ -599,7 +532,7 @@ stokes.add_dirichlet_bc( (vel_LHS_wall, 0), 'Left',   (0, 1) ) # left/right: fun
 stokes.add_dirichlet_bc( (-nd(velocity)), 'Right',  (0) )
 
 # stokes.add_dirichlet_bc( (0.,0.), 'Top',    (1) )
-stokes.add_dirichlet_bc( (-nd(velocity),0.), 'Bottom', (0, 1) )# top/bottom: function, boundaries, components
+stokes.add_dirichlet_bc( (-nd(velocity),0.), 'Bottom', (0, 1) )# top/bottom: function, boundaries, components 
 
 # %% [markdown]
 # ###### initial first guess of constant viscosity
@@ -646,8 +579,8 @@ def material_weakening_piecewise(strain_var, val1, val2, epsilon1, epsilon2):
     val = sympy.Piecewise(  (val1, strain_var.sym[0] < epsilon1),
                             (val2, strain_var.sym[0] > epsilon2),
                             (val1 + ((val1 - val2) / (epsilon1 - epsilon2)) * (strain_var.sym[0] - epsilon1), True) )
-
-    return val
+    
+    return val 
 
 
 # %%
@@ -656,13 +589,13 @@ C_FB  = material_weakening_piecewise(strain, FBCohesion, FBCohesion_w, 0.01, 0.0
 
 fc_sed = material_weakening_piecewise(strain, np.tan(np.radians(25.0)), np.tan(np.radians(20.0)), 0.01, 0.06)
 fc_FB =  material_weakening_piecewise(strain, np.tan(np.radians(12.0)), np.tan(np.radians(6.0)), 0.01, 0.06)
+                                                     
+                                                     
+tau_sed = (C_sed * sympy.cos(fc_sed))  + (lithoP.sym[0] * sympy.sin(fc_sed))                                                     
+tau_FB  = (C_FB * sympy.cos(fc_FB))  + (lithoP.sym[0] * sympy.sin(fc_FB))                                                    
+                                                     
 
-
-tau_sed = (C_sed * sympy.cos(fc_sed))  + (lithoP.sym[0] * sympy.sin(fc_sed))
-tau_FB  = (C_FB * sympy.cos(fc_FB))  + (lithoP.sym[0] * sympy.sin(fc_FB))
-
-
-
+                                                     
 
 # %%
 fb_visc_fn = minVisc + (1/ ((1/frictionalBaseVsicosity)  + (1/tau_FB)))
@@ -677,8 +610,8 @@ materal_visc_fn = minVisc + (1/ ((1/materialViscosity)  + (1/tau_sed)))
 # sediment1      = 4
 
 
-visc_fn = material.createMask([airViscosity, rigidBaseViscosity,
-                               fb_visc_fn, materal_visc_fn,
+visc_fn = material.createMask([airViscosity, rigidBaseViscosity, 
+                               fb_visc_fn, materal_visc_fn, 
                                materal_visc_fn])
 
 
@@ -692,7 +625,7 @@ stokes.saddle_preconditioner = 1 / stokes.constitutive_model.Parameters.shear_vi
 stokes.solve(zero_init_guess=False)
 
 # %%
-stokes.tolerance = 1e-4
+stokes.tolerance = tolerance
 
 # %% [markdown]
 # ### Main loop
@@ -700,7 +633,6 @@ stokes.tolerance = 1e-4
 
 # %%
 step      = 0
-max_steps = 50
 time      = 0
 
 
@@ -710,39 +642,37 @@ time      = 0
 
 
 while step<max_steps:
-
+    
     print(f'\nstep: {step}, time: {dim(time, u.megayear)}')
-
-    #viz for parallel case - write the hdf5s/xdmfs
+          
+    #viz for parallel case - write the hdf5s/xdmfs 
     if step%5==0:
-        if uw.mpi.rank == 0:
-            print(f'\nSave data: ')
+        uw.pprint(0, f'\nSave data: ')
 
         ### updates projection of fields to the mesh
         updateFields()
-
+        
         ### saves the mesh and swarm
         mesh.petsc_save_checkpoint(meshVars=[v, p, materialField, strain_rate_inv2, node_viscosity, density_proj, lithoP], index=step, outputPath=expt_name)
-
-        swarm.petsc_save_checkpoint(swarmName='swarm', index=step, outputPath=expt_name)
-        surfaceSwarm.petsc_save_checkpoint(swarmName='surfaceSwarm', index=step, outputPath=expt_name)
-
-    if uw.mpi.rank == 0:
-        print(f'\nStokes solve: ')
+    
+        swarm.petsc_save_checkpoint(swarmName='swarm', index=step, outputPath=expt_name) 
+        surfaceSwarm.petsc_save_checkpoint(swarmName='surfaceSwarm', index=step, outputPath=expt_name) 
+    
+    uw.pprint(0, f'\nStokes solve: ')
 
     stokes.solve(zero_init_guess=False)
-
+    
     ### get the timestep
     dt = stokes.estimate_dt()
-
+        
     # determine_lithostatic_pressure(bodyforce=stokes.bodyforce, solver=lithoP_solver)
     determine_lithostatic_pressure(dt=dt)
-
+    
     update_strain(dt=dt, strain_var=strain, healingRate=nd(1e-18/u.second))
-
+ 
     ### advect the particles according to the timestep
     swarm.advection(V_fn=stokes.u.sym, delta_t=dt, corrector=False, evalf=True)
-
+        
     step += 1
     time += dt
 
@@ -753,12 +683,12 @@ while step<max_steps:
 ### saves the mesh and swarm
 mesh.petsc_save_checkpoint(meshVars=[v, p, materialField, strain_rate_inv2, node_viscosity, density_proj, lithoP], index=step, outputPath=expt_name)
 
-swarm.petsc_save_checkpoint(swarmName='swarm', index=step, outputPath=expt_name)
-surfaceSwarm.petsc_save_checkpoint(swarmName='surfaceSwarm', index=step, outputPath=expt_name)
+swarm.petsc_save_checkpoint(swarmName='swarm', index=step, outputPath=expt_name) 
+surfaceSwarm.petsc_save_checkpoint(swarmName='surfaceSwarm', index=step, outputPath=expt_name) 
 
 # %%
-import matplotlib.pyplot as plt
-with surfaceSwarm.access():
+if show_plot and uw.mpi.rank == 0:
+    import matplotlib.pyplot as plt
     plt.scatter(surfaceSwarm.data[:,0], surfaceSwarm.data[:,1])
     print(surfaceSwarm.data.shape)
 

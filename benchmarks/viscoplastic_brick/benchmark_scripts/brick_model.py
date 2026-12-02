@@ -1,288 +1,517 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # Viscoplastic brick compression
+# # The brick benchmark
 #
-# Inspect the flux balance and strain-rate profile around a weak brick. Start
-# with the linear check before exploring the friction-angle variants.
+# As outlined in [Kaus, 2010](http://jupiter.ethz.ch/~kausb/k10.pdf) and [Glerum et al., 2018](https://se.copernicus.org/articles/9/267/2018/se-9-267-2018.pdf)
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Scaling and benchmark inputs
+# [UWGeodynamics (UW2) version](https://github.com/underworldcode/underworld2/blob/master/docs/UWGeodynamics/benchmarks/Kaus_BrickBenchmark-Compression.ipynb)
 
 # %%
-"""Viscoplastic compression around a weak brick in a 40 km by 10 km box."""
-
-import argparse
-import csv
-from pathlib import Path
-
-import numpy as np
-from scipy.signal import find_peaks
-import sympy
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
 import underworld3 as uw
+import numpy as np
+import sympy
 
-HEIGHT_METRES = 10_000.0
-SIDE_SPEED = 2e-11
-VISCOSITY = 1e20
-STRAIN_RATE = SIDE_SPEED / HEIGHT_METRES
-STRESS = VISCOSITY * STRAIN_RATE
-INITIAL_BACKGROUND_VISCOSITY = 1e25 / VISCOSITY
-MINIMUM_VISCOSITY_OFFSET = 1e19 / VISCOSITY
-COHESION = 40e6 / STRESS
-HYDROSTATIC_PRESSURE = 2700 * 9.81 * HEIGHT_METRES / STRESS
-PROFILE_HEIGHTS = (0.10, 0.15)
-
-# %% tags=["active-ipynb"]
-# resolution = 16
-# # Set a friction angle in degrees to try the experimental nonlinear solve.
-# friction = None
-
-# %% [markdown]
-# ## Create the mesh and fields
-#
-# Use the 40 km by 10 km box with quadratic velocity and linear pressure.
-# A quadratic field stores the strain-rate invariant for sampling.
+import os
 
 # %%
-def make_brick_mesh(resolution):
-    mesh = uw.meshing.StructuredQuadBox(
-        elementRes=(4 * resolution, resolution), minCoords=(0, 0), maxCoords=(4, 1)
+params = uw.Params(
+    uw_res_x         = 128,
+    uw_res_y         = 32,
+    uw_cohesion_mpa  = 40.0,
+)
+
+resx         = params.uw_res_x
+resy         = params.uw_res_y
+cohesion_mpa = params.uw_cohesion_mpa
+
+show_plot = False
+
+
+# %%
+outputPath = f'./output/brickBenchmark/'
+
+
+if uw.mpi.rank == 0:
+    # checking if the directory demo_folder 
+    # exist or not.
+    if not os.path.exists(outputPath):
+
+        # if the demo_folder directory is not present 
+        # then create it.
+        os.makedirs(outputPath)
+
+# %% [markdown]
+# #### Set up scaling of model
+
+# %%
+# import unit registry to make it easy to convert between units
+u = uw.scaling.units
+
+### make scaling easier
+ndim, nd = uw.scaling.non_dimensionalise, uw.scaling.non_dimensionalise
+dim  = uw.scaling.dimensionalise 
+
+velocity     = 2e-11 * u.meter / u.second
+model_height = 10. * u.kilometer
+bodyforce    = 2700 * u.kilogram / u.metre**3 * 9.81 * u.meter / u.second**2
+mu           = 1e20 * u.pascal * u.second
+
+KL = model_height
+Kt = KL / velocity
+# KM = bodyforce * KL**2 * Kt**2
+KM = mu * KL * Kt
+
+
+scaling_coefficients  = uw.scaling.get_coefficients()
+scaling_coefficients["[length]"] = KL
+scaling_coefficients["[time]"] = Kt
+scaling_coefficients["[mass]"]= KM
+
+scaling_coefficients
+
+# %%
+nd_gravity = nd( 9.81 * u.meter / u.second**2 )
+
+# %%
+### Key model parameters
+nd_C = nd(cohesion_mpa * u.megapascal)
+
+# %% [markdown]
+# Set up dimensions of model and sinking block
+
+# %%
+xmin, xmax = 0., ndim(40*u.kilometer)
+ymin, ymax = 0., ndim(10*u.kilometer)
+
+## set brick height and length
+BrickHeight = nd(625.*u.meter)
+BrickLength = nd(1250.*u.meter)
+
+### set the res in x and y
+
+### add material index
+BrickIndex = 0
+BGIndex    = 1
+
+
+# %%
+if uw.mpi.rank == 0:
+    print(f'')
+    print(f'resx: {resx}')
+    print(f'resy: {resy}')
+    print(f'proc: {uw.mpi.size}')
+    print(f'')
+
+# %% [markdown]
+# ### Create mesh
+
+# %%
+# mesh = uw.meshing.UnstructuredSimplexBox(minCoords=(xmin, ymin), maxCoords=(xmax, ymax), cellSize=1.0 / resy, regular=False)
+
+
+mesh = uw.meshing.StructuredQuadBox(elementRes =(int(resx),int(resy)),
+                                    minCoords=(xmin,ymin), 
+                                    maxCoords=(xmax,ymax))
+
+
+# %% [markdown]
+# ### Create Stokes object
+
+# %%
+v = uw.discretisation.MeshVariable('U',    mesh,  mesh.dim, degree=2 )
+# p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1 )
+p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1,  continuous=True)
+
+strain_rate_inv2 = uw.discretisation.MeshVariable("SR", mesh, 1, degree=v.degree)
+dev_stress_inv2 = uw.discretisation.MeshVariable("stress", mesh, 1, degree=1)
+node_viscosity = uw.discretisation.MeshVariable("viscosity", mesh, 1, degree=1)
+
+rank = uw.discretisation.MeshVariable("rank", mesh, 1, degree=1)
+
+# materialField  = uw.discretisation.MeshVariable("material", mesh, 1, degree=1)
+
+
+# %%
+stokes = uw.systems.Stokes(mesh, velocityField=v, pressureField=p )
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+
+# %% [markdown]
+# #### Setup swarm
+
+# %%
+swarm     = uw.swarm.Swarm(mesh=mesh)
+
+material  = uw.swarm.IndexSwarmVariable("material", swarm, indices=2, proxy_degree=1)
+
+
+
+swarm.populate(fill_param=2)
+
+# %%
+for i in [material, ]:
+        i.data[:] = BGIndex
+        i.data[(swarm.data[:,1] <= BrickHeight) & 
+              (swarm.data[:,0] >= (((xmax - xmin) / 2.) - (BrickLength / 2.)) ) & 
+              (swarm.data[:,0] <= (((xmax - xmin) / 2.) + (BrickLength / 2.)) )] = BrickIndex
+
+
+# %%
+rank.data[:,] = uw.mpi.rank
+
+# %%
+# check the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # with mesh1.access():
+        # usol = stokes.u.data.copy()
+
+    # pvmesh.point_data["T"] = uw.function.evaluate(T_soln.sym[0], meshball.data)
+
+    pl = pv.Plotter(window_size=(750, 750))
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_mesh(
+    #     pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="T", use_transparency=False, opacity=0.5
+    # )
+
+    points = np.zeros((swarm.data.shape[0], 3))
+    points[:, 0] = swarm.data[:, 0]
+    points[:, 1] = swarm.data[:, 1]
+
+    point_cloud = pv.PolyData(points)
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+    pl.add_points(point_cloud, render_points_as_spheres=False, point_size=5, opacity=0.5)
+    
+    # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+    # pl.add_points(pdata)
+
+    pl.show(cpos="xy")
+
+# %% [markdown]
+# ##### Additional mesh vars to save
+
+# %%
+nodal_strain_rate_inv2 = uw.systems.Projection(mesh, strain_rate_inv2)
+nodal_strain_rate_inv2.uw_function = stokes.Unknowns.Einv2
+nodal_strain_rate_inv2.smoothing = 0.
+nodal_strain_rate_inv2.petsc_options.delValue("ksp_monitor")
+
+nodal_visc_calc = uw.systems.Projection(mesh, node_viscosity)
+nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+nodal_visc_calc.smoothing = 0.
+nodal_visc_calc.petsc_options.delValue("ksp_monitor")
+
+
+nodal_tau_inv2 = uw.systems.Projection(mesh, dev_stress_inv2)
+nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+nodal_tau_inv2.smoothing = 0.
+nodal_tau_inv2.petsc_options.delValue("ksp_monitor")
+
+# matProj = uw.systems.Projection(mesh, materialField)
+# matProj.uw_function = materialVariable.sym[0]
+# matProj.smoothing = 0.
+# matProj.petsc_options.delValue("ksp_monitor")
+
+
+### create function to update fields
+def updateFields():
+
+    nodal_strain_rate_inv2.solve()
+
+    
+
+    nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+    nodal_visc_calc.solve(_force_setup=True)
+
+    nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+    nodal_tau_inv2.solve(_force_setup=True)
+
+
+# %% [markdown]
+# ##### Create fig function to visualise mat
+
+# %%
+def plot_mat():
+
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    points = np.zeros((swarm.data.shape[0],3))
+    points[:,0] = swarm.data[:,0]
+    points[:,1] = swarm.data[:,1]
+    points[:,2] = 0.0
+
+    point_cloud = pv.PolyData(points)
+    
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+
+
+
+    pl = pv.Plotter(notebook=True)
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_points(point_cloud, color="Black",
+    #                   render_points_as_spheres=False,
+    #                   point_size=2.5, opacity=0.75)       
+
+
+
+    pl.add_mesh(point_cloud, cmap="coolwarm", edge_color="Black", show_edges=False, scalars="M",
+                        use_transparency=False, opacity=0.95)
+    
+
+
+
+    pl.show(cpos="xy")
+
+
+# %%
+def plot_field(field):
+
+    import pyvista as pv
+
+    updateFields()
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    pvmesh.point_data["edot"] = strain_rate_inv2.rbf_interpolate(mesh.data, nnn=1)
+    pvmesh.point_data["eta"]  = node_viscosity.rbf_interpolate(mesh.data, nnn=1)
+
+
+
+
+
+
+
+    pl = pv.Plotter(notebook=True)
+
+    # pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    pl.add_mesh(
+        pvmesh,
+        cmap="RdYlGn",
+        scalars=field,
+        edge_color="Grey",
+        show_edges=True,
+        use_transparency=False,
+        # clim=[0.1, 1.5],
+        opacity=1.0,
+        log_scale=True
     )
-    v = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    p = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    strain = uw.discretisation.MeshVariable("SR", mesh, 1, degree=2)
-    return mesh, v, p, strain
 
-# %% tags=["active-ipynb"]
-# mesh, v, p, strain = make_brick_mesh(resolution)
 
-# %% [markdown]
-# ## Set up Stokes flow and boundary conditions
-#
-# The sidewalls move inward, the bottom is impermeable and free-slip, and
-# the top is traction-free.
 
-# %%
-def make_brick_solver(mesh, v, p):
-    stokes = uw.systems.Stokes(mesh, velocityField=v, pressureField=p)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
-    stokes.add_dirichlet_bc((1.0, 0.0), "Left")
-    stokes.add_dirichlet_bc((-1.0, 0.0), "Right")
-    stokes.bodyforce = sympy.Matrix([0, -HYDROSTATIC_PRESSURE])
-    stokes.tolerance = 1e-10
-    stokes.petsc_options["snes_max_it"] = 500
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes
 
-# %% tags=["active-ipynb"]
-# stokes = make_brick_solver(mesh, v, p)
+
+    pl.show(cpos="xy")
 
 # %% [markdown]
-# ## Mark the weak brick
-#
-# A particle swarm assigns the low-viscosity inclusion at the center of
-# the bottom boundary.
+# #### Boundary conditions
 
 # %%
-def make_brick_materials(mesh):
-    swarm = uw.swarm.Swarm(mesh)
-    material = uw.swarm.IndexSwarmVariable("material", swarm, indices=2, proxy_degree=1)
-    swarm.populate(fill_param=2)
-    with swarm.access(material):
-        points = swarm.coords
-        brick = (points[:, 1] <= 0.0625) & (np.abs(points[:, 0] - 2.0) <= 0.0625)
-        material.data[:, 0] = np.where(brick, 0, 1)
-    return swarm, material
+# Velocity boundary conditions
+vel = nd(2e-11 * u.meter / u.second)
 
-# %% tags=["active-ipynb"]
-# swarm, material = make_brick_materials(mesh)
+stokes.add_dirichlet_bc((sympy.oo, 0.0), "Bottom")
+stokes.add_dirichlet_bc((vel,0.0), "Left")
+stokes.add_dirichlet_bc((-vel,0.0), "Right")
+# stokes.add_dirichlet_bc((sympy.oo,sympy.oo), "Top")
+
 
 # %% [markdown]
-# ## Prepare the strain-rate projection and flux diagnostic
+# #### Visualise swarm and passive tracers
 
 # %%
-def make_brick_diagnostics(mesh, v, strain, stokes):
-    projection = uw.systems.Projection(mesh, strain)
-    projection.uw_function = stokes.Unknowns.Einv2
-    projection.smoothing = 0
-    projection.petsc_options.delValue("ksp_monitor")
-    x = np.linspace(1e-6, 4 - 1e-6, 5001)
-    samples = np.vstack([np.column_stack([x, np.full_like(x, y)]) for y in PROFILE_HEIGHTS])
-    top_flux = uw.maths.BdIntegral(mesh, v.sym[1], "Top")
-    return projection, x, samples, top_flux
-
-# %% tags=["active-ipynb"]
-# projection, x, samples, top_flux = make_brick_diagnostics(mesh, v, strain, stokes)
+if show_plot and uw.mpi.size == 1:
+    plot_mat()
 
 # %% [markdown]
-# ## Solve the linear initialization
+# #### Set up density and viscosity of materials
 
 # %%
-def solve_linear_brick(stokes, material):
-    params = stokes.constitutive_model.Parameters
-    params.shear_viscosity_0 = material.createMask([1.0, INITIAL_BACKGROUND_VISCOSITY])
+### set density of materials
+nd_gravity = nd(9.81*u.meter/u.second**2)
+nd_density = nd(2.7e3*u.kilogram/u.meter**3)
+
+# %%
+stokes.bodyforce = sympy.Matrix([0, -1*nd_gravity*nd_density])
+
+# %% [markdown]
+# ### set some petsc options
+
+# %%
+# Set solve options here (or remove default values
+# stokes.petsc_options["ksp_monitor"] = None
+
+if uw.mpi.size == 1:
+    stokes.petsc_options['pc_type'] = 'lu'
+
+stokes.tolerance = 1.0e-10
+
+stokes.petsc_options["snes_max_it"] = 500
+
+### see the SNES output
+stokes.petsc_options["snes_converged_reason"] = None
+
+
+# stokes.petsc_options["snes_atol"] = 1e-6
+# stokes.petsc_options["snes_rtol"] = 1e-6
+
+# %% [markdown]
+# ### Initial linear solve
+# - Save the data
+
+# %%
+### linear solve
+
+viscosity_L_fn = material.createMask([nd(1e20*u.pascal*u.second),
+                                      nd(1e25*u.pascal*u.second)])
+
+
+
+
+stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity_L_fn
+# stokes.saddle_preconditioner = 1.0 / viscosity_L_fn
+stokes.solve()
+
+# %%
+updateFields()
+mesh.petsc_save_checkpoint(index=0, meshVars=[strain_rate_inv2, node_viscosity, p, v], outputPath=outputPath)
+
+# %% [markdown]
+# #### Introduce NL viscosity
+# Test a range of friction angles (0 to 30)
+
+# %%
+nd_lithoP = nd_density * nd_gravity * (ymax-mesh.X[1])
+
+step = 1
+
+for phi in [0, 5, 10, 15, 20, 25, 30]:
+
+    ### initial linear solve
+    viscosity_L_fn = material.createMask([nd(1e20*u.pascal*u.second),
+                                          nd(1e25*u.pascal*u.second)])
+    
+    
+    
+    
+    stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity_L_fn
     stokes.solve(zero_init_guess=True)
-    if not stokes.has_solution:
-        raise RuntimeError("Linear initialization failed")
 
-# %% tags=["active-ipynb"]
-# solve_linear_brick(stokes, material)
+    
 
-# %% [markdown]
-# ## Try the viscoplastic rheology
-#
-# Use the linear solution as the starting guess. Leave the friction
-# input unset to inspect just the verified linear case.
+    ### add in the plasticity
+    fc = np.arctan(np.radians(phi))
 
-# %%
-def solve_plastic_brick(mesh, stokes, material, friction):
-    params = stokes.constitutive_model.Parameters
-    lithostatic = HYDROSTATIC_PRESSURE * (1 - mesh.X[1])
-    # Preserve the legacy angle conversion until the case is matched to the reference.
-    angle = np.arctan(np.radians(friction))
-    yield_stress = COHESION * np.cos(angle) + lithostatic * np.sin(angle)
-    plastic_viscosity = yield_stress / (2 * stokes.Unknowns.Einv2 + 1e-18)
-    background = MINIMUM_VISCOSITY_OFFSET + 1 / (
-        1 / plastic_viscosity + 1 / INITIAL_BACKGROUND_VISCOSITY
-    )
-    params.shear_viscosity_0 = material.createMask([1.0, background])
+
+    tau_y_dd_vm = ( nd_C * np.cos(fc) ) + ( np.sin(fc) * nd_lithoP )
+
+
+
+
+    viscosity_Y = (tau_y_dd_vm / (2 * stokes.Unknowns.Einv2 + 1.0e-18))
+    
+    
+    # nl_visc_bg = sympy.Min(viscosity_Y, nd(1e25*u.pascal*u.second)) #, nd(1e21*u.pascal*u.second))
+    
+    nl_visc_bg = nd(1e19*u.pascal*u.second) + (1/((1/viscosity_Y)  + (1/nd(1e25*u.pascal*u.second)))) # sympy.Max( nd(1e19*u.pascal*u.second) , sympy.Min( nd(1e25*u.pascal*u.second) , viscosity_Y) ) # 1/ ( ( 1/ nd(1e25*u.pascal*u.second ) ) + ( 1/viscosity_Y ) ) ) )
+
+
+    ### Set constants for the viscosity and density of the sinker.
+    visc_brick        = nd(1e20*u.pascal*u.second)
+    
+    
+    visc_fn = material.createMask([visc_brick,
+                                    nl_visc_bg])
+
+
+    stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+    
+
+        
     stokes.solve(zero_init_guess=False)
-    if not stokes.has_solution:
-        raise RuntimeError(f"Viscoplastic solve failed at friction angle {friction:g} degrees")
 
-# %% tags=["active-ipynb"]
-# if friction is not None:
-#     solve_plastic_brick(mesh, stokes, material, friction)
+
+    updateFields()
+    mesh.petsc_save_checkpoint(index=step, meshVars=[strain_rate_inv2, node_viscosity, p, v], outputPath=outputPath)
+
+
+    step += 1
+
 
 # %% [markdown]
-# ## Check flux and sample the shear bands
-#
-# Compare the top outflow to the prescribed side inflow. Two horizontal
-# strain-rate transects also give the left and right shear-band angles
-# when distinguishable peaks form.
+# #### Check the results against the benchmark 
 
 # %%
-def shear_band_angles(x, lower, upper):
-    """Return left and right angles above horizontal, or NaN without a peak."""
-    left = x < 2.0
-    angles = []
-    for side in (left, ~left):
-        positions = []
-        for profile in (lower, upper):
-            peaks, _ = find_peaks(profile, height=1.0)
-            peaks = peaks[side[peaks]]
-            if peaks.size:
-                positions.append(x[peaks[np.argmax(profile[peaks])]])
-        if len(positions) < 2:
-            angles.append(float("nan"))
-        else:
-            rise = PROFILE_HEIGHTS[1] - PROFILE_HEIGHTS[0]
-            angles.append(float(np.degrees(np.arctan2(rise, abs(positions[1] - positions[0])))))
-    return angles
+x = np.linspace(xmin+1e-6, xmax-1e-6, 5001)
+y0 = np.repeat(0.1, x.shape[0])
+y1 = np.repeat(0.15, x.shape[0])
 
+profile0 = np.vstack([x, y0]).T
 
-def measure_brick(strain, projection, x, samples, top_flux, friction):
-    projection.solve()
-    lower, upper = np.split(np.asarray(uw.function.global_evaluate(strain.sym[0], samples)).ravel(), 2)
-    left, right = shear_band_angles(x, lower, upper)
-    metrics = {
-        "friction_degrees": friction,
-        "left_angle_degrees": left,
-        "right_angle_degrees": right,
-        "top_flux_nondimensional": float(top_flux.evaluate()),
-    }
-    return metrics, np.column_stack((x * HEIGHT_METRES / 1_000, lower * STRAIN_RATE, upper * STRAIN_RATE))
+profile1 = np.vstack([x,y1]).T
 
-# %% tags=["active-ipynb"]
-# metrics, profile = measure_brick(strain, projection, x, samples, top_flux, friction)
-# metrics
-
-# %% [markdown]
-# ## Plot both strain-rate transects
-
-# %% tags=["active-ipynb"]
-# if uw.mpi.rank == 0:
-#     import matplotlib.pyplot as plt
-#
-#     fig, ax = plt.subplots()
-#     ax.plot(profile[:, 0], profile[:, 1], label="1 km above bottom")
-#     ax.plot(profile[:, 0], profile[:, 2], "--", label="1.5 km above bottom")
-#     ax.set(xlabel="Horizontal position (km)", ylabel="Strain-rate invariant (s⁻¹)")
-#     ax.legend()
-#     plt.show()
-
-# %% [markdown]
-# ## Reusable benchmark runner
-#
-# The script and numerical tests use these same stages. Each friction-angle
-# variant starts again from a linear solve.
 
 # %%
-def solve_brick(resolution=32, friction_angles=(0, 5, 10, 15, 20, 25, 30), *, linear_only=False):
-    """Yield metrics and the corresponding strain-rate profiles at each angle."""
-    mesh, v, p, strain = make_brick_mesh(resolution)
-    stokes = make_brick_solver(mesh, v, p)
-    swarm, material = make_brick_materials(mesh)
-    projection, x, samples, top_flux = make_brick_diagnostics(mesh, v, strain, stokes)
-    for friction in (None,) if linear_only else friction_angles:
-        solve_linear_brick(stokes, material)
-        if not linear_only:
-            solve_plastic_brick(mesh, stokes, material, friction)
-        yield measure_brick(strain, projection, x, samples, top_flux, friction)
+SR_profile0 = uw.function.evaluate(strain_rate_inv2.sym, profile0).squeeze()
 
-# %% [markdown]
-# ## Command-line entry point
+SR_profile1 = uw.function.evaluate(strain_rate_inv2.sym, profile1).squeeze()
+
 
 # %%
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolution", type=int, default=32, help="Elements along height")
-    parser.add_argument("--friction", type=float, nargs="+", help="Attempt a nonlinear run at these angles")
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "output")
-    args = parser.parse_args()
-    if args.resolution < 16:
-        parser.error("resolution must be at least 16 to sample the brick")
-    if args.friction and any(not 0 <= angle <= 30 for angle in args.friction):
-        parser.error("friction angles must be in [0, 30]")
+import scipy
 
-    if uw.mpi.rank == 0:
-        args.output.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for metrics, profile in solve_brick(
-        args.resolution, args.friction, linear_only=args.friction is None
-    ):
-        if uw.mpi.rank == 0:
-            friction = metrics["friction_degrees"]
-            print(metrics)
-            rows.append(metrics)
-            profile_name = "profile-linear.csv" if friction is None else f"profile-{friction:g}.csv"
-            np.savetxt(
-                args.output / profile_name,
-                profile,
-                delimiter=",",
-                header="x_km,strain_rate_at_1km_s^-1,strain_rate_at_1.5km_s^-1",
-                comments="",
-            )
-    if uw.mpi.rank == 0:
-        with (args.output / "metrics.csv").open("w", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=rows[0])
-            writer.writeheader()
-            writer.writerows(rows)
+peaks0, _ = scipy.signal.find_peaks(SR_profile0, height=1)
+peaks1, _ = scipy.signal.find_peaks(SR_profile1, height=1)
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+# %%
+dx0 = (x[peaks0][0] - x[peaks1][0])
+dx1 = (x[peaks1][1] - x[peaks0][1])
+
+### get average of shear zones on each side
+dx = (dx0 + dx1) / 2
+
+dy = (y1[0]  - y0[0])
+
+shear_angle0 = np.rad2deg( np.arctan(dx0/dy) )
+
+shear_angle1 = np.rad2deg( np.arctan(dx1/dy) ) 
+
+print(f'shear angle 0: {shear_angle0} degrees')
+print(f'shear angle 1: {shear_angle1} degrees')
+
+# %%
+if show_plot and uw.mpi.rank == 0:
+    import matplotlib.pyplot as plt
+    plt.plot(x, SR_profile0, c='blue')
+    plt.plot(x[peaks0], SR_profile0[peaks0], "x", c='blue')
+
+    plt.plot(x, SR_profile1, c='red')
+    plt.plot(x[peaks1], SR_profile1[peaks1], "x", c='red')
+
+# %%
+
+# %%
+
+# %%
+
+# %%

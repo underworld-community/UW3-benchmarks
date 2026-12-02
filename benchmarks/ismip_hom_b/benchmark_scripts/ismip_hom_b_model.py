@@ -1,345 +1,529 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # ISMIP-HOM Experiment B
+# # Ice sheet flow
 #
-# Start with the flat Newtonian verification variant. Compare surface velocity
-# and basal shear with the flat-slab references before trying the wavy bed.
+# #### [Experiment B from Sachau et al. (2022)](https://gmd.copernicus.org/articles/15/8749/2022/)
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Imports and material constants
+# #### UW2 example ported to UW3 
 
 # %%
-"""Run a legacy ISMIP-HOM B port or its flat Newtonian verification case."""
-
-import argparse
-import csv
-from pathlib import Path
-
-import numpy as np
-import sympy
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
 import underworld3 as uw
 
-WAVELENGTHS_KM = (5, 10, 20, 40, 80, 160)
-SECONDS_PER_YEAR = 365 * 24 * 60 * 60
-HEIGHT_M = 2000.0
-MEAN_BED_M = 1000.0
-BED_AMPLITUDE_M = 500.0
-VELOCITY_SCALE_M_PER_YEAR = 100.0
-GRAVITY = 9.81
-SLOPE_DEG = 0.5
-ICE_DENSITY = 910.0
-ROCK_DENSITY = 2700.0
-ROCK_VISCOSITY = 1.0e19
-NEWTONIAN_ICE_VISCOSITY = 1.0e14
-GLEN_A = 1.0e-16  # Pa^-3 year^-1
-GLEN_N = 3
-ICE_VISCOSITY_BOUNDS = (1.0e10, 1.0e15)  # Pa s
+import numpy as np
 
+import sympy
 
-# %% [markdown]
-# ## Benchmark inputs and scales
-#
-# The notebook starts with the flat Newtonian verification problem. Switch
-# to `experiment-b` and a fitted mesh to try the nonlinear wavy-bed port.
+import os
+import sys
 
-# %% tags=["active-ipynb"]
-# variant = 'flat-newtonian'
-# wavelength_km = 5
-# resolution = (8, 8)
-# mesh_mode = 'rectangular'
-# sample_count = 5
+if uw.mpi.size == 1:
+    import matplotlib.pyplot as plt
 
 # %%
-def model_scales(wavelength_km: int):
-    """Return the dimensional length, velocity, stress, and viscosity scales."""
-    wavelength_m = wavelength_km * 1e3
-    velocity_scale_si = VELOCITY_SCALE_M_PER_YEAR / SECONDS_PER_YEAR
-    force_scale = ICE_DENSITY * GRAVITY
-    stress_scale = force_scale * wavelength_m
-    viscosity_scale = stress_scale * wavelength_m / velocity_scale_si
-    return wavelength_m, velocity_scale_si, stress_scale, viscosity_scale
+params = uw.Params(
+    uw_res_x                = 160,
+    uw_res_y                = 64,
+    uw_km_index             = 5,
+    uw_surf_inclination_deg = 0.5,  # 0.1 = Experiment D, 0.5 = Experiment B
+)
 
-# %% tags=["active-ipynb"]
-# flat = variant == 'flat-newtonian'
-# wavelength_m, velocity_scale_si, stress_scale, viscosity_scale = model_scales(wavelength_km)
-
-# %% [markdown]
-# ## Bed geometry, mesh, and solution fields
-#
-# The wavy-bed mesh can be rectangular, clustered near the interface, or
-# fitted. The flat verification always uses the rectangular mesh.
+km_index = params.uw_km_index
 
 # %%
-def bed_height(x_normalized, flat: bool) -> np.ndarray:
-    """Return bed height in metres for x divided by the wavelength."""
-    amplitude = 0.0 if flat else BED_AMPLITUDE_M
-    return MEAN_BED_M + amplitude * np.sin(2 * np.pi * x_normalized)
+# details of the bottom curve
+L = [160, 80, 40, 20, 10, 5]
+
+i = km_index
+
+maxX = L[i] * 1000.
+min_bed_height = 500.           # we want a minimum of 500 m of rock beneath the ice
+amplitude = 500.
+average_bedthickness = 1000.
+surface_height = average_bedthickness + amplitude + min_bed_height
+maxY = surface_height
+
+resX = params.uw_res_x
+resY = params.uw_res_y
+
+show_plot = False
+
+print("resX: " + str(resX) + " resY: " + str(resY))
+
+### number of loops over the deform mesh function to deform the mesh to the boundary
+refinement_steps = 2
 
 
-def _deform(mesh, wavelength_m: float, mode: str) -> None:
-    """Adapt the vertices without depending on their storage order."""
-    if mode == "rectangular":
-        return
-    coords = np.asarray(mesh.X.coords).copy()
-    y_m = coords[:, 1] * wavelength_m
-    bed_m = bed_height(coords[:, 0], flat=False)
-    margin = np.where(y_m <= bed_m, bed_m, HEIGHT_M - bed_m)
-    if mode == "structured":
-        offset = y_m - bed_m
-        new_y = bed_m + offset * (np.abs(offset) / margin)**0.25
-    else:
-        # Half the vertical layers lie on each side of the fitted interface.
-        fraction = (y_m - MEAN_BED_M) / MEAN_BED_M
-        margin = np.where(fraction <= 0, bed_m, HEIGHT_M - bed_m)
-        new_y = bed_m + margin * np.sign(fraction) * np.abs(fraction)**1.2
-    coords[:, 1] = new_y / wavelength_m
-    mesh.deform(coords)
+deform_mesh  = False
+
+perfect_mesh = True
+
+# %%
+if deform_mesh:
+    outputPath = f'./output/SachauEtAl2022-ExpB_deformedMesh_resx={resX}_resy={resY}/'
+if perfect_mesh:
+     outputPath = f'./output/SachauEtAl2022-ExpB_perfectMesh_resx={resX}_resy={resY}/'
+else:
+    outputPath = f'./output/SachauEtAl2022-ExpB_normalMesh_resx={resX}_resy={resY}/'
+
+if uw.mpi.rank==0:      
+    ### create folder if not run before
+    if not os.path.exists(outputPath):
+        os.makedirs(outputPath)
+
+# %%
+#import unit registry
+u = uw.scaling.units
+nd = uw.scaling.non_dimensionalise
+dim = uw.scaling.dimensionalise
+
+#set reference values
+length    = maxX   # length of domain in metres 
+height    = maxY   # height of domain in metres
+density   = 910    # density of water in kg/m^3
+viscosity = 1e14   # viscosity of ice in Pa.s
+vel       = 100    # velocity in metres/yr
+
+velocity = vel*u.meter/u.year
+bodyforce = density * u.kilogram / u.metre**3 * 9.81 * u.meter / u.second**2
+
+nd_length =  nd(length*u.meter)
+nd_height =  nd(height*u.meter)
+nd_gravity = nd(9.81 * u.meter / u.second**2)
+
+#scaling values
+lengthScale = length*u.meter
+viscosityScale = viscosity*u.pascal*u.second
+
+KLength = lengthScale.to_base_units()
+KTime = (KLength/velocity).to_base_units() 
+KViscosity = viscosityScale.to_base_units()
+KM = (bodyforce * KLength**2 * KTime**2).to_base_units()
+# KM = (KViscosity * KLength * KTime).to_base_units() ### may be a better mass scaling
+scaling_coefficients = uw.scaling.get_coefficients()
+
+scaling_coefficients["[length]"]      = KLength.to_base_units()
+scaling_coefficients["[time]"]        = KTime.to_base_units()
+scaling_coefficients["[mass]"]        = KM.to_base_units()
+scaling_coefficients
+
+# %%
+maxX = nd(L[i] * 1000. * u.meter)
+min_bed_height = nd(500.   * u.meter)        # we want a minimum of 500 m of rock beneath the ice
+omega = 2.0 * np.pi / maxX
+amplitude = nd(amplitude   * u.meter)
+average_bedthickness = nd(average_bedthickness   * u.meter) 
+surface_height = average_bedthickness + amplitude + min_bed_height
+maxY = surface_height
+
+minY = minX = 0.
 
 
-def build_fields(wavelength_m, resolution, mesh_mode, *, flat):
-    """Build the selected mesh and the velocity and pressure fields."""
-    mesh = uw.meshing.StructuredQuadBox(
-        minCoords=(0.0, 0.0), maxCoords=(1.0, HEIGHT_M / wavelength_m),
-        elementRes=resolution, qdegree=3,
+# %%
+cell_height = maxY / resY
+cell_width = maxX / resX
+
+mesh = uw.meshing.StructuredQuadBox(
+        elementRes=(resX, resY), minCoords=(minX, minY), maxCoords=(maxX, maxY))
+
+# %%
+vel = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
+p = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+eta = uw.discretisation.MeshVariable("\eta", mesh, 1, degree=1)
+SR = uw.discretisation.MeshVariable("\dot{\epsilon}_{II}", mesh, 1, degree=1)
+stress = uw.discretisation.MeshVariable("\tau", mesh, 1, degree=1)
+
+
+
+# %%
+def mesh_deform(section,fixPoint,mi):
+    
+    # fixPoint: the position to be refined
+    # mi: representing the gradient of mesh resolution; the larger mi, the larger gradient
+    # generally, mi ranges from 0.1 to 3, dependnig on the resolution 
+ 
+    # note from Till: 
+    # I normalize it, because then it becomes more clear to me.
+    # normalization is not strictly necessary
+    normalize = maxY - minY
+
+    section /= normalize
+    fixPoint /= normalize
+
+    for index in range(len(section)):
+        
+        maxCoord = np.max(section)
+        minCoord = np.min(section)
+        
+        if  section[index] < fixPoint:
+            zz_sqrt = (fixPoint - section[index])**mi
+            zz_sqrt_max = (fixPoint - minCoord)**mi
+            section[index] = fixPoint - (fixPoint - section[index]) * zz_sqrt / zz_sqrt_max
+
+        if  section[index] > fixPoint:
+            zz_sqrt = (section[index] - fixPoint)**mi
+            zz_sqrt_max = (maxCoord - fixPoint)**mi
+            section[index] = fixPoint + (section[index] - fixPoint) * zz_sqrt/zz_sqrt_max        
+    
+    return (section * normalize)
+
+dx = (maxX - minX) / resX
+
+if deform_mesh:
+
+    ### keep looping over to refine the boundary
+    for i in range(refinement_steps):
+    
+
+        mesh_coords = mesh.data.copy()
+
+        for index in range(resX+1):  
+
+            start_x = dx * index
+
+            # interface_y =  surface_height - average_bedthickness + (amplitude * np.cos(2*np.pi*start_x*0.5))
+            interface_y =  surface_height - average_bedthickness + amplitude * np.sin(start_x * (np.pi * 2.) / (maxX-minX) )
+
+
+            #print (start_x,interface_y)
+            #lx.append(start_x)
+            #ly.append(interface_y)
+
+            #ind = np.where(abs(mesh.X.coords[:,0] - start_x) < 0.01*dx)
+            ind = np.where(abs(mesh.X.coords[:,0] - start_x) < 0.01*dx)
+
+            # print(ind)
+
+            mesh_coords[ind[0],1] = mesh_deform(mesh.X.coords[ind[0],1], interface_y, 0.25)
+
+        mesh._deform_mesh(mesh_coords)
+
+
+# %%
+def mesh_deform_Ind(section,fixPoint_index,fixPoint,mi):
+    
+    section[int(fixPoint_index+1)] = fixPoint
+    seqN = len(section)
+
+    maxCoord = np.max(section)
+    minCoord = np.min(section)
+
+
+    
+    # fixPoint_index (int): specify the index of the section to be at the place need to be refined
+    # fixPoint: the position to be refined
+    # mi: representing the gradient of mesh resolution; the larger mi, the larger gradient
+    for index in range(len(section)):
+        ### skip top and bottom coords
+        if  (section[index] == maxCoord) or (section[index] == minCoord):
+            pass
+        else:
+            actualIndex = index-1
+            if  index < fixPoint_index+1:
+                section[index] = minCoord + (actualIndex)*(fixPoint-minCoord)/(fixPoint_index)
+                zz_sqrt = (fixPoint-section[index])**mi
+                zz_sqrt_max = (fixPoint-minCoord)**mi
+                section[index] = fixPoint-(fixPoint-section[index])*zz_sqrt/zz_sqrt_max
+    
+            if  index > fixPoint_index+1:
+                section[index] = fixPoint + ((actualIndex)-fixPoint_index)*(maxCoord-fixPoint)/(seqN-(fixPoint_index))
+                zz_sqrt = (section[index]-fixPoint)**mi
+                zz_sqrt_max = (maxCoord-fixPoint)**mi
+                section[index] =fixPoint+(section[index]-fixPoint)*zz_sqrt/zz_sqrt_max  
+
+            
+    return (section)
+
+if perfect_mesh:
+    ### keep looping over to refine the boundary
+    for i in range(refinement_steps):
+    
+
+        mesh_coords = mesh.data.copy()
+
+        for index in range(resX+1):  
+
+
+            start_x = dx * index
+
+            # interface_y =  surface_height - average_bedthickness + (amplitude * np.cos(2*np.pi*start_x*0.5))
+            interface_y =  surface_height - average_bedthickness + amplitude * np.sin(start_x * (np.pi * 2.) / (maxX-minX) )
+
+
+            ind = np.where(abs(mesh.X.coords[:,0] - start_x) < 0.01*dx)
+
+            y_coords = mesh.X.coords[ind[0],1]
+
+
+            ### Weird layout on the first index
+            if index == 0:
+                coords = mesh_deform_Ind(y_coords,resY/2,interface_y,0.2)
+                new_coords = y_coords
+                new_coords[2:] = coords[2:][::-1]
+            else:
+                new_coords = mesh_deform_Ind(y_coords,resY/2,interface_y,0.2)
+
+            if np.unique(new_coords, return_counts=True)[1].any() > 1:
+                print('duplicates found')
+
+
+
+            mesh_coords[ind[0],1] = new_coords
+
+        mesh._deform_mesh(mesh_coords)
+
+# %%
+if show_plot and uw.mpi.size == 1:
+    import pyvista as pv
+
+    pv.global_theme.window_size = [1050, 500]
+    pv.global_theme.camera["position"] = [0.0, 0.0, 1.0]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    pl = pv.Plotter()
+
+    pl.add_mesh(
+        pvmesh,
+        "Blue",
+        "wireframe",
+        opacity=0.5,
     )
-    if not flat:
-        _deform(mesh, wavelength_m, mesh_mode)
-    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    return mesh, velocity, pressure
+    # pl.add_points(point_cloud, cmap="coolwarm", render_points_as_spheres=False, point_size=10, opacity=0.66)
 
-# %% tags=["active-ipynb"]
-# mesh, velocity, pressure = build_fields(wavelength_m, resolution, mesh_mode, flat=flat)
-# mesh
+    pl.show(cpos="xy")
 
 # %% [markdown]
-# ## Rock and ice rheology, forcing, and boundary conditions
-#
-# The wavy-bed port assigns density and viscosity through a material swarm
-# and uses a bounded Glen viscosity. For the flat reference, use two Newtonian
-# layers and prescribe the exact developed velocity on the sides.
+# ### Set up stokes solver
+
+# %% boundary conditions
+stokes = uw.systems.Stokes(mesh, velocityField=vel, pressureField=p)
+stokes.add_dirichlet_bc( [0.,0.], "Bottom", [0, 1] )  # no slip on the base
+# stokes.add_dirichlet_bc( [0.,0.], "Top", [0,1] )  # no slip on the base
+
+# %% [markdown]
+# #### Set up the material distribution
+
+# %% create swarm and add material information
+swarm = uw.swarm.Swarm(mesh=mesh)
+material = uw.swarm.IndexSwarmVariable("M", swarm, indices=3)
+swarm.populate()
+
+# Initialise the 'materialVariable' data to represent different materials.
+material_accommodation = 0  	# accommodation layer, a.k.a. Sticky Air
+material_ice = 1  	# ice, isotropic
+material_rock = 2   # rock
+
+
+x, y = mesh.X
+
+omega = 2.0 * sympy.pi / maxX
+# z_bed_function = surface_height - average_bedthickness + (amplitude * sympy.cos(omega * x*0.5) )
+z_bed_function = surface_height - average_bedthickness + amplitude * sympy.sin(omega * x) 
+
+material.data[:,0] = material_ice
+material.data[swarm.data[:,1] <= uw.function.evaluate(z_bed_function, swarm.data).flatten()] = material_rock
+
+if show_plot and uw.mpi.size == 1:
+    ### material layout
+    plt.figure(figsize=(10, 4))
+    plt.title('Material')
+    material_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=material.data)
+    plt.colorbar(material_scatter)
 
 # %%
-def flat_reference(y):
-    """Analytical horizontal velocity in m/s and shear stress in Pa."""
-    ice_thickness = HEIGHT_M - MEAN_BED_M
-    downslope_gravity = GRAVITY * np.sin(np.deg2rad(SLOPE_DEG))
-    rock_force = ROCK_DENSITY * downslope_gravity
-    ice_force = ICE_DENSITY * downslope_gravity
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+# stokes.constitutive_model.Parameters.shear_viscosity_0=1
 
-    def rock_velocity(level):
-        return (
-            rock_force * (MEAN_BED_M * level - level**2 / 2)
-            + ice_force * ice_thickness * level
-        ) / ROCK_VISCOSITY
+surf_inclination = params.uw_surf_inclination_deg * np.pi / 180  # 0.1 = Experiment D, 0.5 = Experiment B
+z_hat =  sympy.Matrix([sympy.sin(surf_inclination), 0]) #- sympy.cos(surf_inclination)])
 
-    z = y - MEAN_BED_M
-    ice_velocity = rock_velocity(MEAN_BED_M) + ice_force * (
-        ice_thickness * z - z**2 / 2
-    ) / NEWTONIAN_ICE_VISCOSITY
-    basal_stress = ice_force * ice_thickness
-    return rock_velocity(y), ice_velocity, basal_stress
+air_density = nd(1*u.kilogram/u.meter**3)
+ice_density = nd(910*u.kilogram/u.meter**3)  #in kg/m^3 (need to scale?)
+rock_density = nd(2700*u.kilogram/u.meter**3)
+
+density_fn = material.createMask([air_density, ice_density, rock_density])
+
+# density_fn = sympy.Piecewise((rock_density, y <= z_bed_function ), 
+#                              (ice_density, True) )
 
 
-def configure_stokes(mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale, *, flat):
-    """Configure the Stokes equations and keep both swarm objects available."""
-    swarm = material = None
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    stokes.add_dirichlet_bc((0.0, 0.0), "Bottom")
 
-    if flat:
-        # Prescribe the exact developed inflow/outflow for this verification
-        # variant. The interior and its traction-free top are part of the solve.
-        y_m = mesh.X[1] * wavelength_m
-        rock_ux, ice_ux, _ = flat_reference(y_m)
-        exact_ux = sympy.Piecewise(
-            (rock_ux, y_m < MEAN_BED_M), (ice_ux, True),
-        ) / velocity_scale_si
-        stokes.add_dirichlet_bc((exact_ux, 0.0), "Left")
-        stokes.add_dirichlet_bc((exact_ux, 0.0), "Right")
-        ice_mask = sympy.Piecewise((0, y_m < MEAN_BED_M), (1, True))
-        density_ratio = (ROCK_DENSITY + (ICE_DENSITY - ROCK_DENSITY) * ice_mask) / ICE_DENSITY
-        viscosity = (
-            ROCK_VISCOSITY + (NEWTONIAN_ICE_VISCOSITY - ROCK_VISCOSITY) * ice_mask
-        ) / viscosity_scale
-    else:
-        swarm = uw.swarm.Swarm(mesh=mesh)
-        material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
-        swarm.populate()
-        x, y = np.asarray(swarm.coords).T
-        material.data[:, 0] = (y * wavelength_m > bed_height(x, flat=False)).astype(int)
-        density_ratio = material.createMask([ROCK_DENSITY / ICE_DENSITY, 1.0])
-        strain_per_year = stokes.Unknowns.Einv2 * VELOCITY_SCALE_M_PER_YEAR / wavelength_m
-        rate_floor = sympy.Max(strain_per_year, 1.0e-15)
-        ice_viscosity_si = (
-            0.5 * GLEN_A**(-1.0 / GLEN_N) * rate_floor**((1 - GLEN_N) / GLEN_N)
-            * SECONDS_PER_YEAR
-        )
-        ice_viscosity = sympy.Min(
-            sympy.Max(ice_viscosity_si, ICE_VISCOSITY_BOUNDS[0]),
-            ICE_VISCOSITY_BOUNDS[1],
-        ) / viscosity_scale
-        viscosity = material.createMask([ROCK_VISCOSITY / viscosity_scale, ice_viscosity])
+buoyancy = density_fn * nd_gravity * z_hat
 
-    # Keep the original port's slope-parallel force and open lateral sides.
-    stokes.bodyforce = sympy.Matrix([density_ratio * np.sin(np.deg2rad(SLOPE_DEG)), 0])
-    stokes.tolerance = 1.0e-6
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes, viscosity, swarm, material
-
-# %% tags=["active-ipynb"]
-# stokes, viscosity, swarm, material = configure_stokes(
-#     mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale,
-#     flat=flat,
-# )
-# stokes.bodyforce
-
-# %% [markdown]
-# ## Solve the Stokes system
-#
-# A constant-viscosity solve initializes the nonlinear case. On the
-# structured mesh, ramp from Newtonian viscosity to the full Glen law.
+stokes.bodyforce = buoyancy 
 
 # %%
-def solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, *, flat):
-    """Run the selected linear or nonlinear Stokes calculation."""
-    constitutive = stokes.constitutive_model.Parameters
-    if not flat:
-        constitutive.shear_viscosity_0 = 1.0
-        stokes.solve(zero_init_guess=True)
-        if stokes.snes.getConvergedReason() <= 0:
-            raise RuntimeError("ISMIP-HOM B initial linear solve did not converge.")
-    if not flat and mesh_mode == "structured":
-        # A direct nonlinear restart diverges on this mesh. Ramp from a
-        # Newtonian ice viscosity before the final solve with full Glen rheology.
-        warm_viscosity = material.createMask([
-            ROCK_VISCOSITY / viscosity_scale, NEWTONIAN_ICE_VISCOSITY / viscosity_scale,
-        ])
-        for blend in (0.0, 0.25, 0.5, 0.75):
-            constitutive.shear_viscosity_0 = (1.0 - blend) * warm_viscosity + blend * viscosity
-            stokes.solve(zero_init_guess=False)
-            if stokes.snes.getConvergedReason() <= 0:
-                raise RuntimeError(f"ISMIP-HOM B viscosity continuation failed at blend {blend}.")
-    constitutive.shear_viscosity_0 = viscosity
-    stokes.solve(zero_init_guess=flat)
-    reason = stokes.snes.getConvergedReason()
-    if reason <= 0:
-        raise RuntimeError(f"ISMIP-HOM B Stokes solve did not converge (SNES reason {reason}).")
-
-# %% tags=["active-ipynb"]
-# solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, flat=flat)
-
-# %% [markdown]
-# ## Surface velocity and basal shear stress
-#
-# Sample near the surface and just above the bed. The flat case includes
-# independent developed-flow reference values.
+# mesh.petsc_save_checkpoint(0, meshVars=[vel, p], outputPath=outputPath)  # skipped: vars not yet initialised
 
 # %%
-def sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, *, flat):
-    """Sample dimensional surface speed and Cartesian basal shear."""
-    x = np.linspace(0.05, 0.95, sample_count)
-    offset_m = 1.0e-3
-    top_coords = np.column_stack([x, np.full_like(x, (HEIGHT_M - offset_m) / wavelength_m)])
-    basal_coords = np.column_stack([x, (bed_height(x, flat) + offset_m) / wavelength_m])
-    surface_ux = uw.function.global_evaluate(velocity.sym[0], top_coords)
-    basal_shear = uw.function.global_evaluate(stokes.stress[0, 1], basal_coords)
-    result = {
-        "x_fraction": x,
-        "surface_velocity_m_per_year": np.asarray(surface_ux).ravel() * VELOCITY_SCALE_M_PER_YEAR,
-        "basal_shear_pa": np.asarray(basal_shear).ravel() * stress_scale,
-    }
-    if flat:
-        _, reference_velocity, reference_stress = flat_reference(HEIGHT_M)
-        result["surface_reference_m_per_year"] = np.full_like(
-            x, reference_velocity * SECONDS_PER_YEAR,
-        )
-        result["basal_reference_pa"] = np.full_like(x, reference_stress)
-    return result
+if uw.mpi.size == 1:
+    stokes.petsc_options['pc_type'] = 'lu'
+    # stokes.petsc_options['ksp_type'] = 'preonly'
 
-# %% tags=["active-ipynb"]
-# profiles = sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, flat=flat)
-# profiles
-
-# %% [markdown]
-# ## Compare the two profiles
-
-# %% tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
-#
-# fig, axes = plt.subplots(2, 1, sharex=True, layout="constrained")
-# for axis, field, reference, label in (
-#     (axes[0], "surface_velocity_m_per_year", "surface_reference_m_per_year", "Surface speed (m/year)"),
-#     (axes[1], "basal_shear_pa", "basal_reference_pa", "Basal shear stress (Pa)"),
-# ):
-#     axis.plot(profiles["x_fraction"], profiles[field], label="Underworld3")
-#     if reference in profiles:
-#         axis.plot(profiles["x_fraction"], profiles[reference], "--", label="Analytical")
-#     axis.set_ylabel(label)
-# axes[0].legend(frameon=False)
-# axes[1].set_xlabel("Distance / wavelength")
-# plt.show()
-
-# %% [markdown]
-# ## Compose the same stages for the CLI and tests
+### see the SNES output
+stokes.petsc_options["snes_converged_reason"] = None
+stokes.petsc_options["snes_monitor_short"] = None
 
 # %%
-def solve(
-    variant: str, wavelength_km: int, resolution: tuple[int, int], mesh_mode: str,
-    sample_count: int = 101,
-) -> dict:
-    flat = variant == "flat-newtonian"
-    wavelength_m, velocity_scale_si, stress_scale, viscosity_scale = model_scales(wavelength_km)
-    mesh, velocity, pressure = build_fields(wavelength_m, resolution, mesh_mode, flat=flat)
-    stokes, viscosity, swarm, material = configure_stokes(
-        mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale,
-        flat=flat,
-    )
-    solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, flat=flat)
-    return sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, flat=flat)
+### initial linear solve to get initial velocity field for the NL solve
 
-# %% [markdown]
-# ## Command-line entry point
+stokes.constitutive_model.Parameters.shear_viscosity_0=1.
+
+
+stokes.solve(zero_init_guess=True)
 
 # %%
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=("experiment-b", "flat-newtonian"), default="experiment-b")
-    parser.add_argument("--wavelength-km", type=int, choices=WAVELENGTHS_KM, default=5)
-    parser.add_argument("--resolution", type=int, nargs=2, default=(160, 64), metavar=("NX", "NY"))
-    parser.add_argument("--mesh-mode", choices=("rectangular", "structured", "fitted"), default="fitted")
-    parser.add_argument("--output", type=Path, help="Optional CSV path for velocity and stress profiles")
-    args = parser.parse_args()
-    if any(value < 4 for value in args.resolution) or args.resolution[1] % 2:
-        parser.error("Use at least four cells per direction and an even NY.")
+if show_plot and uw.mpi.size == 1:
+    n = 10 ### quiver nodes
+    ### material layout
+    plt.figure(figsize=(10, 4))
+    plt.title('Material')
+    material_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=material.data)
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(material_scatter)
 
-    result = solve(args.variant, args.wavelength_km, tuple(args.resolution), args.mesh_mode)
-    if uw.mpi.rank == 0:
-        for name, values in result.items():
-            if name != "x_fraction":
-                print(f"{name}: [{np.min(values):.6g}, {np.max(values):.6g}]")
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            with args.output.open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.writer(stream)
-                writer.writerow(result)
-                writer.writerows(zip(*result.values()))
+# %% assign material properties (density, viscosity)
+sec_in_year = 3.1536e7
+air_viscosity = nd((1e6/sec_in_year)*u.pascal*u.year)
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+rock_viscosity = nd((1e19/sec_in_year)*u.pascal*u.year)
+
+minViscIce = nd((1e+10 / sec_in_year) *u.pascal*u.year)
+maxViscosityIce = nd((1e+15 / sec_in_year) *u.pascal*u.year)
+
+# ice_viscosity = nd(float(1e13/sec_in_year)*u.pascal*u.year)   #in Pa.y
+
+A = 1e-16
+n = 3.
+
+
+
+# ice_viscosity = nd((1e+12 / sec_in_year) *u.pascal*u.year)
+
+# Glen's flow law: η = 0.5 * A^(-1/n) * Einv2^((1-n)/n)
+# A is in Pa^(-n)/yr; compute all unit factors numerically to avoid sympy/pint conflict.
+A_SI = A / sec_in_year  # Pa^(-n)/s
+t_scale_s = float(KTime.to_base_units().magnitude)   # non-dim time scale in seconds
+visc_scale = float(KViscosity.to_base_units().magnitude)  # non-dim viscosity scale in Pa·s
+nd_prefactor = 0.5 * (A_SI ** (-1./n)) * (t_scale_s ** ((n - 1.) / n)) / visc_scale
+viscosityFnIceBase = nd_prefactor * stokes.Unknowns.Einv2 ** ((1. - n) / float(n))
+ice_viscosity =  sympy.Max(sympy.Min(viscosityFnIceBase, maxViscosityIce), minViscIce) # nd((1e+12 / sec_in_year) *u.pascal*u.year) # 
+
+
+viscosity_fn = material.createMask([air_viscosity, ice_viscosity, rock_viscosity])
+
+
+stokes.constitutive_model.Parameters.shear_viscosity_0=viscosity_fn
+
+# %%
+### sets the  tolerance
+stokes.tolerance = 1e-6
+
+
+# Non-linear solve
+stokes.solve(zero_init_guess=False)
+
+
+# %%
+# hw = 0.1 * mesh.get_min_radius()
+# surface_fn = uw.maths.delta_function(y - maxY, hw)#  / uw.maths.delta_function(0.0, hw)
+# base_fn = 2 * uw.maths.delta_function(y, hw)
+# right_fn = 2 * uw.maths.delta_function(x - maxX, hw)
+# left_fn = 2 * uw.maths.delta_function(x, hw)
+
+# %%
+# if uw.mpi.size == 1:
+#     plt.scatter(mesh.X.coords[:,0], mesh.X.coords[:,1], c=uw.function.evaluate(surface_fn, mesh.data))
+
+# %%
+# ### calibrate pressure using surface intergrals
+# surfaceArea = uw.maths.Integral(mesh=mesh, fn=1.*surface_fn)
+
+# surfacePressure = uw.maths.Integral(mesh=mesh, fn=p.sym[0]*surface_fn)
+
+# area = surfaceArea.evaluate()
+# p0 = surfacePressure.evaluate() 
+# print(f'area: {area}, pressure: {p0}')
+
+# with mesh.access(p):
+#     p.data[:] -= p0 / area
+
+# print (f'Calibration pressure {p0 / area}')
+
+# %%
+### get the viscosity projection
+nodal_visc_calc = uw.systems.Projection(mesh, eta)
+nodal_visc_calc.uw_function = viscosity_fn
+nodal_visc_calc.smoothing = 0.001
+nodal_visc_calc.petsc_options.delValue("ksp_monitor")
+nodal_visc_calc.solve(_force_setup=True)
+
+### strain rate projection
+SR_calc = uw.systems.Projection(mesh, SR)
+SR_calc.uw_function = stokes.Unknowns.Einv2
+SR_calc.smoothing = 0.001
+SR_calc.petsc_options.delValue("ksp_monitor")
+SR_calc.solve(_force_setup=True)
+
+### stress projection
+stress_calc = uw.systems.Projection(mesh, stress)
+stress_calc.uw_function = stokes.stress_1d[2]  ### is this the shear stress?
+# stress_calc.uw_function = 2*stokes.Unknowns.Einv2*viscosity_fn
+stress_calc.smoothing = 0.001
+stress_calc.petsc_options.delValue("ksp_monitor")
+stress_calc.solve(_force_setup=True)
+
+# %%
+mesh.petsc_save_checkpoint(1, meshVars=[eta, SR, stress, vel, p], outputPath=outputPath)
+
+# %%
+if show_plot and uw.mpi.size == 1:
+    n = 10 ### quiver nodes
+    ### material layout
+    plt.figure(figsize=(10, 4))
+    plt.title('Material')
+    material_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=material.data)
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(material_scatter)
+    ### Density distribution
+    plt.figure(figsize=(10, 4))
+    plt.title('Density [kg/m$^{-3}$]')
+    density_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=dim(uw.function.evaluate(density_fn, swarm.data), u.kilogram/u.meter**3).m)
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(density_scatter)
+    ### viscosity
+    plt.figure(figsize=(10, 4))
+    plt.title('log viscosity [Pa yr]')
+    visc_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=np.log10(dim(uw.function.evaluate(eta.sym[0], swarm.data), u.pascal*u.year).m))
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(visc_scatter)
+    ### SR
+    plt.figure(figsize=(10, 4))
+    plt.title('log strain rate [s$^{-1}$]')
+    visc_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=np.log10(dim(uw.function.evaluate(SR.sym[0], swarm.data), 1/u.second).m))
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(visc_scatter)
+    ### stress
+    plt.figure(figsize=(10, 4))
+    plt.title('Shear stress [MPa]')
+    visc_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=(dim(uw.function.evaluate(stress.sym[0], swarm.data), u.pascal).m)/1e6)
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(visc_scatter)
+
+    ### stress
+    plt.figure(figsize=(10, 4))
+    plt.title('Pressure [MPa]')
+    visc_scatter = plt.scatter(swarm.data[:,0], swarm.data[:,1], c=(dim(uw.function.evaluate(p.sym[0], swarm.data), u.pascal).m)/1e6)
+    plt.quiver(mesh._centroids[:,0][::n], mesh._centroids[:,1][::n], uw.function.evaluate(vel.sym[0], mesh._centroids)[::n], uw.function.evaluate(vel.sym[1], mesh._centroids)[::n])
+    plt.colorbar(visc_scatter)
+
+
+
+# %%
+
+# %%
+
+# %%
+
+# %%

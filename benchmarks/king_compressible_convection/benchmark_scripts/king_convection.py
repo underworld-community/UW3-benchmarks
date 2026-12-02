@@ -1,272 +1,510 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # King compressible convection
+# # King / Blankenbach Benchmark Case 1
 #
-# Compare the truncated anelastic liquid approximation (TALA) and extended
-# Boussinesq approximation (EBA). The default example checks the conductive state.
+# ## Isoviscous thermal convection with TALA formulation.
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Imports
+# Two-dimensional, compressible, bottom heated, steady isoviscous thermal convection in a 1 x 1 box, see case 1 of [King et al. (2009)](https://doi.org/10.1111/j.1365-246X.2009.04413.x) / [Blankenbach et al. (1989) benchmark](https://academic.oup.com/gji/article/98/1/23/622167).
+#
+# Keywords: Truncated Anelastic Liquid Approximation, TALA, Convection
+#
 
 # %%
-"""King compressible-convection case with the TALA or EBA approximation."""
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
 
-import argparse
-from pathlib import Path
+import underworld3 as uw
+from underworld3.systems import Stokes
+from underworld3 import function
 
+import os
+import math
 import numpy as np
 import sympy
-import underworld3 as uw
-
-
-
-RAYLEIGH, DISSIPATION, SURFACE_TEMPERATURE = 1e4, 0.5, 0.091
+from sympy.vector import gradient, divergence, dot
 
 # %% [markdown]
-# ## Benchmark inputs
-#
-# Choose TALA or EBA. The settings below run the small conductive reference,
-# while a nonzero perturbation drives convection.
-
-# %% tags=["active-ipynb"]
-# formulation = 'tala'  # Use 'eba' for the alternate formulation.
-# resolution = 6
-# steps = 2
-# perturbation = 0.0
-
-# %% [markdown]
-# ## Mesh and solution fields
-#
-# The unit square carries independent velocity, pressure, and temperature fields.
+# ### Set parameters to use 
 
 # %%
-def build_fields(resolution):
-    """Build the mesh and the three coupled fields."""
-    mesh = uw.meshing.UnstructuredSimplexBox(
-        minCoords=(0.0, 0.0), maxCoords=(1.0, 1.0),
-        cellSize=1 / resolution, qdegree=3,
-    )
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
-    return mesh, velocity, pressure, temperature
+params = uw.Params(
+    uw_Ra      = 1e4,
+    uw_res     = 32,
+    uw_n_steps = 2,
+    uw_infile  = None,
+)
 
-# %% tags=["active-ipynb"]
-# mesh, velocity, pressure, temperature = build_fields(resolution)
-# mesh
+Ra     = params.uw_Ra
+res    = params.uw_res
+nsteps = params.uw_n_steps
+infile = params.uw_infile
+
+use_checkpoint = infile is not None
+
+show_plot = False
+
+Di = 0.5 # dissipation factor
+
+# other non-dimensional parameters
+alphaBar = 1.      # this is set to 1 in King et al.
+gammaR = 1.        # Gruneisen parameter
+cp = 1             # set to 1 for now
+Ts = 0.091         # non-dimensionalized surface temp (273 K/3000 K as per Davies et al)
+rho0  = 1          # non-dimensionalized surface density
+
+k = 1.0 #### diffusivity
+
+boxLength = 1.0
+boxHeight = 1.0
+tempMin   = 0.
+tempMax   = 1.
+deltaTemp = tempMax - tempMin
+viscosity = 1
+
+#### run configuration
+tol = 1e-5              ### solver tolerance
+epsilon_lr = 1e-8       ### criteria for early stopping; relative change of the Nusselt number in between iterations
+
+##########
+# parameters needed for saving checkpoints
+# checkpoint mode is enabled automatically when uw_infile is set
+outdir = "./output/TALA_test"
+outfile = outdir + "/convection_16"
+save_every = 10
+##########
+
+if uw.mpi.rank == 0:
+    os.makedirs(outdir, exist_ok = True)
 
 # %% [markdown]
-# ## Momentum, mass balance, and free-slip walls
-#
-# The TALA uses an exponential reference density and a compressible
-# trace correction. The EBA uses constant reference density.
-# In both variants, subtract the conductive-state buoyancy from the
-# body force because it can be absorbed into the hydrostatic pressure.
+# ### Create mesh and variables
 
 # %%
-class AnelasticViscosity(uw.constitutive_models.ViscousFlowModel):
-    """Newtonian stress with the three-dimensional trace correction."""
+meshbox = uw.meshing.UnstructuredSimplexBox(
+                                                minCoords=(0.0, 0.0), 
+                                                maxCoords=(boxLength, boxHeight), 
+                                                cellSize=1.0 /res, 
+                                                regular=False, 
+                                                qdegree = 3
+                                        )
 
-    @property
-    def flux(self):
-        strain = self.grad_u
-        return super().flux - (
-            sympy.Rational(2, 3) * self.viscosity * sympy.trace(strain)
-            * sympy.eye(strain.rows)
+#meshbox = uw.meshing.StructuredQuadBox(minCoords=(0.0, 0.0), maxCoords=(boxLength, boxHeight),  elementRes=(res,res))
+
+
+# %% [markdown]
+# ## Reference values 
+# The temperature, T, pressure, p, and density are expressed as a sum of a reference state and a departure from this state:
+#
+# \begin{aligned}
+# T = \bar T + T'\space \; \; \; p = \bar p + p'  \; \; \;  \rho = \bar \rho (\bar T, \bar p) + \rho'    
+# \end{aligned}
+#
+# Where the overbarred quantities are the reference states, and the primed quantities are the perturbations. The reference states are temporally static and varies with depth, z.  
+
+# %%
+# the non-dimensionalized reference states are defined here
+# In King et al and Davies et al, the reference states are set such that z = 0 is the top surface 
+# and z = 1 is the lower surface
+# For our case, z = 0 is the bottom, while z = 1 is the top. Because of this, we use 1 - z as coordinates
+# for the reference values 
+
+x, z = meshbox.X
+rhoBar     = rho0*sympy.exp(Di*(1 - z)/gammaR)        
+temp_bar    = Ts*(sympy.exp(Di*(1 - z)) - 1)            # Ts is the non-dimensionalized surface temperature  
+
+# %%
+# visualise the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 750]
+    pv.global_theme.camera["position"] = [0.0, 0.0, -5.0]
+    pv.global_theme.show_edges = True
+    pv.global_theme.axes.show = True
+
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(meshbox)
+    pl = pv.Plotter()
+
+    # pl.add_mesh(pvmesh,'Black', 'wireframe', opacity=0.5)
+    pl.add_mesh(pvmesh, edge_color="Black", show_edges=True)
+
+    pl.show(cpos="xy")
+
+# %%
+v_soln = uw.discretisation.MeshVariable("U", meshbox, meshbox.dim, degree=2)
+p_soln = uw.discretisation.MeshVariable("P", meshbox, 1, degree=1)
+t_soln = uw.discretisation.MeshVariable("T", meshbox, 1, degree=3)
+
+# additional variable for the gradient
+dTdZ = uw.discretisation.MeshVariable(r"\partial T/ \partial \Z", 
+                                      meshbox, 
+                                      1, 
+                                      degree = 3) 
+
+# projection object to calculate the gradient along Z
+dTdZ_calc = uw.systems.Projection(meshbox, dTdZ)
+dTdZ_calc.uw_function = t_soln.sym.diff(z)[0]
+dTdZ_calc.smoothing = 1.0e-3
+dTdZ_calc.petsc_options.delValue("ksp_monitor")
+
+# %% [markdown]
+# ### System set-up (Stokes)
+# In the Truncated Anelastic Liquid Approximation, the conservation of mass is expressed as: 
+# \begin{aligned}
+# \nabla \cdot (\bar \rho \vec u) = \nabla \cdot \vec u + \frac{1}{\bar \rho} \vec u \nabla \bar \rho = 0.
+# \end{aligned}
+# While the conservation of momentum is given as: 
+# \begin{aligned}
+# \nabla \cdot [\eta (\nabla \vec u + \nabla \vec u^T - \frac {2}{3}\nabla \cdot \vec u \bold I)] - \nabla p' - Ra \bar \rho \bar g \bar \alpha (T - \bar T)= 0.
+# \end{aligned}
+# The deviatoric strain tensor, $\tau$, is: 
+# \begin{aligned}
+# \tau = 2 \eta \dot \epsilon = \eta (\nabla \vec u + \nabla \vec u^T - \frac {2}{3}\nabla \cdot \vec u \bold I) 
+# \end{aligned}
+#
+#  
+
+# %%
+# Create Stokes object
+
+stokes = Stokes(
+    meshbox,
+    velocityField=v_soln,
+    pressureField=p_soln,
+)
+''' set-up petsc options here '''
+stokes.petsc_options["snes_type"] = "ksponly"
+stokes.tolerance = tol
+stokes.petsc_options["snes_max_it"] = 500
+
+# additional term in constitutive equation? 
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+stokes.constitutive_model.Parameters.viscosity=viscosity
+stokes.saddle_preconditioner = 1.0 / viscosity
+
+
+sol_vel = sympy.Matrix([0., 0.])
+
+
+# Free-slip boundary conditions
+stokes.add_dirichlet_bc(sol_vel, "Left", [0])
+stokes.add_dirichlet_bc(sol_vel, "Right", [0])
+stokes.add_dirichlet_bc(sol_vel, "Top", [1])
+stokes.add_dirichlet_bc(sol_vel, "Bottom", [1])
+
+# NOTE: we set z = 0 to be the top and z = 1 to be bottom
+buoyancy_force = Ra * rhoBar * alphaBar * (t_soln.sym[0] - temp_bar) # directed downwards toward z = 0 (surface)
+stokes.bodyforce = sympy.Matrix([0, buoyancy_force])
+
+# TALA compressibility:
+# constraints (continuity equation): add compressibility term via stokes.constraints
+stokes.constraints = sympy.Matrix([stokes.div_u + dot(v_soln.fn, gradient(rhoBar)) / rhoBar])
+# penalty (compressible stress correction -2η/3 * div_u * I): use penalty parameter
+stokes.penalty = -2/3 * viscosity
+
+# %% [markdown]
+# ### System set-up (Advection-Diffusion)
+# In the TALA formulation, the conservation of energy in terms of the total temperature, T, is expressed as:
+#
+# \begin{aligned}
+# \frac{DT}{Dt} - \frac{Di \bar \alpha}{\bar c_p}\vec g \cdot \vec u (T + T_s) = \frac {1} {\bar \rho \bar c_p} \nabla \cdot (\bar k \nabla T) + \frac{Di}{Ra} \frac{1}{\bar \rho \bar c_p} \phi
+# \end{aligned}
+#  
+
+# %%
+# Create adv_diff object
+
+adv_diff = uw.systems.AdvDiffusionSLCN(
+    meshbox,
+    u_Field=t_soln,
+    V_fn=v_soln,
+)
+
+adv_diff.constitutive_model = uw.constitutive_models.DiffusionModel
+adv_diff.constitutive_model.Parameters.diffusivity = (k/(rhoBar*cp))
+adv_diff.tolerance = tol
+
+# add source terms based needed for the EBA case
+
+#viscous dissipation term
+comp_strainrate = stokes.strainrate -(2/3)*divergence(v_soln.fn) * sympy.eye(meshbox.dim)
+visc_diss = 2*viscosity*comp_strainrate.norm()**2
+
+# adiabatic term
+adiab_heat = (Di*alphaBar/cp)*v_soln.sym[1]*(t_soln.sym[0] + Ts)
+
+adv_diff.f = (Di/Ra)*(1/(rhoBar*cp))*visc_diss - adiab_heat #- term3 
+
+# Dirichlet boundary conditions for temperature
+# note that that Top is now the source of heat - deep in the mantle
+# z = 0 is the surface 
+adv_diff.add_dirichlet_bc(1.0, "Bottom")
+adv_diff.add_dirichlet_bc(0.0, "Top")
+
+adv_diff.theta = 0.5
+
+# %%
+# comp_strainrate = stokes.strainrate -(2/3)*divergence(v_soln.fn) * sympy.eye(meshbox.dim)
+# sympy.simplify(comp_strainrate.norm()**2)
+
+# %% [markdown]
+# ### Set initial temperature field 
+#
+# The initial temperature field is set to a sinusoidal perturbation. 
+
+# %%
+if infile is None:
+    pertStrength = 0.1
+
+    T_init = (tempMin + (tempMax - tempMin) * (boxHeight - z)
+              + pertStrength * sympy.cos(sympy.pi * x / boxLength) * sympy.sin(sympy.pi * z / boxLength))
+
+    t_soln.data[:] = 0.
+    t_soln.data[:, 0] = np.clip(uw.function.evaluate(T_init, t_soln.coords).squeeze(), tempMin, tempMax)
+else:
+    t_soln.read_timestep(data_filename=infile,
+                         data_name="T",
+                         index=0,
+                         outputPath=outdir)
+    uw.pprint("Reading t_soln from checkpoint file ...")
+    uw.pprint(f"min/max temp: {t_soln.data.min():.4f} / {t_soln.data.max():.4f}", proc="all")
+
+# %% [markdown]
+# ### Some plotting and analysis tools
+
+# %%
+# check the mesh if in a notebook / serial
+# allows you to visualise the mesh and the mesh variable
+def plotFig(meshbox, s_field, v_field, s_field_name, save_fname = None, with_arrows = False, cmap = "coolwarm"): 
+    """
+    s_field - scalar field - corresponds to colors
+    v_field - vector field - usually the velocity - 2 components
+    """
+    if uw.mpi.size == 1:
+
+        import pyvista as pv
+
+        pv.global_theme.window_size = [500, 500]
+        pvmesh = uw.visualisation.mesh_to_pv_mesh(meshbox)
+        pv.global_theme.anti_aliasing = None #"ssaa", "msaa", "fxaa", or None
+
+        velocity = np.zeros((meshbox.data.shape[0], 3))
+        velocity[:, 0] = uw.function.evaluate(v_field.sym[0], meshbox.data)
+        velocity[:, 1] = uw.function.evaluate(v_field.sym[1], meshbox.data)
+
+        #pvmesh.point_data["V"] = velocity / 10
+
+        points = np.zeros((s_field.coords.shape[0], 3))
+        points[:, 0] = s_field.coords[:, 0]
+        points[:, 1] = s_field.coords[:, 1]
+
+        point_cloud = pv.PolyData(points)
+
+        point_cloud.point_data[s_field_name] = uw.function.evaluate(s_field.fn, points[:, 0:2])
+
+        skip = 2
+        num_row = len(meshbox._centroids[::skip, 0])
+
+        cpoints = np.zeros((num_row, 3))
+        cpoints[:, 0] = meshbox._centroids[::skip, 0]
+        cpoints[:, 1] = meshbox._centroids[::skip, 1]
+
+        cpoint_cloud = pv.PolyData(cpoints)
+
+        # pvstream = pvmesh.streamlines_from_source(
+        #     cpoint_cloud,
+        #     vectors="V",
+        #     integrator_type=2,
+        #     integration_direction="forward",
+        #     compute_vorticity=False,
+        #     max_steps=1000,
+        #     surface_streamlines=True,
+        # )
+ 
+        pl = pv.Plotter()
+
+        skip = 2
+
+        num_row = len(v_field.coords[::skip, 0:2])
+
+        arrow_loc = np.zeros((num_row, 3))
+        arrow_loc[:, 0:2] = v_field.coords[::skip, 0:2]
+
+        arrow_length = np.zeros((num_row, 3))
+        arrow_length[:, 0] = v_field.data[::skip, 0]
+        arrow_length[:, 1] = v_field.data[::skip, 1]
+
+        pl = pv.Plotter()
+
+        #pl.add_mesh(pvmesh,'Gray', 'wireframe')
+
+        pl.add_mesh(
+            pvmesh, cmap=cmap, edge_color="Black",
+            show_edges=True, use_transparency=False, opacity=0.1,
         )
 
+      
+        if with_arrows:
+            pl.add_arrows(arrow_loc, arrow_length, mag=0.04, opacity=0.8)
+        else:
+            pl.add_points(point_cloud, cmap=cmap, point_size=18, opacity=0.8)
 
-def configure_stokes(mesh, velocity, pressure, temperature, formulation):
-    """Configure momentum, continuity, and slip constraints."""
-    y = mesh.X[1]
-    rayleigh, dissipation, surface_temp = RAYLEIGH, DISSIPATION, SURFACE_TEMPERATURE
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    if formulation == "tala":
-        density = sympy.exp(dissipation * (1 - y))
-        stokes.constitutive_model = AnelasticViscosity
-        stokes.constraints = sympy.Matrix([stokes.div_u - dissipation * velocity.sym[1]])
-        adiabatic_temperature = temperature.sym[0] + surface_temp
-    elif formulation == "eba":
-        density = sympy.S.One
-        stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-        adiabatic_temperature = temperature.sym[0]
-    else:
-        raise ValueError("formulation must be 'tala' or 'eba'")
 
-    stokes.constitutive_model.Parameters.viscosity = 1.0
-    # Absorb depth-only buoyancy into pressure. Only temperature departures
-    # from the conductive profile drive the velocity.
-    stokes.bodyforce = sympy.Matrix([0, rayleigh * density * (temperature.sym[0] - (1 - y))])
-    for side in ("Left", "Right"):
-        stokes.add_dirichlet_bc((0.0, None), side)
-    for side in ("Top", "Bottom"):
-        stokes.add_dirichlet_bc((None, 0.0), side)
-    stokes.petsc_use_pressure_nullspace = True
-    stokes.tolerance = 1e-8
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes, density, adiabatic_temperature
+        # pl.add_mesh(pvstream, opacity=0.5)
+        # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
 
-# %% tags=["active-ipynb"]
-# stokes, density, adiabatic_temperature = configure_stokes(
-#     mesh, velocity, pressure, temperature, formulation,
-# )
-# stokes.bodyforce, density
+        # pl.add_points(pdata)
+
+        pl.show(cpos="xy", jupyter_backend = "trame")
+
+        if save_fname is not None:
+            #pl.save_graphic(save_fname, dpi = 300)
+            pl.image_scale = 3
+            pl.screenshot(save_fname) 
+
+        pvmesh.clear_data()
+        pvmesh.clear_point_data()
+        
+        
+if show_plot:
+    plotFig(meshbox, t_soln, v_soln, "T", save_fname = None, with_arrows = False, cmap = "coolwarm")
 
 # %% [markdown]
-# ## Heat transport and initial temperature
+# #### RMS velocity
+# The root mean squared velocity, $v_{rms}$, is defined as: 
 #
-# Add viscous and adiabatic heating, impose the top and bottom temperatures,
-# then perturb the conductive profile if requested.
-
-# %%
-def configure_transport(mesh, velocity, temperature, stokes, density, adiabatic_temperature):
-    """Configure semi-Lagrangian temperature transport and its source terms."""
-    y = mesh.X[1]
-    rayleigh, dissipation = RAYLEIGH, DISSIPATION
-    transport = uw.systems.AdvDiffusionSLCN(
-        mesh, u_Field=temperature, V_fn=velocity, order=1, theta=0.5,
-    )
-    transport.constitutive_model = uw.constitutive_models.DiffusionModel
-    diffusivity = 1 / density
-    transport.constitutive_model.Parameters.diffusivity = diffusivity
-    gradient = temperature.gradient()
-    strain = stokes.strainrate
-    stress = stokes.constitutive_model.flux
-    viscous_heating = sum(stress[i, j] * strain[i, j] for i in range(2) for j in range(2))
-    # The TALA energy equation has (1/rho) outside the Laplacian.
-    # The correction cancels the extra gradient term from div(grad(T)/rho).
-    transport.f = (
-        dissipation / (rayleigh * density) * viscous_heating
-        - dissipation * velocity.sym[1] * adiabatic_temperature
-        - sympy.diff(diffusivity, y) * gradient[1]
-    )
-    transport.add_dirichlet_bc(0.0, "Top")
-    transport.add_dirichlet_bc(1.0, "Bottom")
-    return transport, gradient
-
-
-def initialize_temperature(temperature, perturbation):
-    """Set the conductive temperature profile and optional perturbation."""
-    x_nodes, y_nodes = temperature.coords.T
-    initial = np.clip(
-        1 - y_nodes + perturbation * np.cos(np.pi * x_nodes) * np.sin(np.pi * y_nodes), 0, 1
-    )
-    temperature.array[...] = initial.reshape(-1, 1, 1)
-
-# %% tags=["active-ipynb"]
-# transport, gradient = configure_transport(
-#     mesh, velocity, temperature, stokes, density, adiabatic_temperature,
-# )
-# initialize_temperature(temperature, perturbation)
-# transport.f
-
-# %% [markdown]
-# ## Diagnostic integrals
 #
-# The vertical temperature gradient gives the wall heat flux. Integrating
-# squared speed over the unit square gives the squared RMS speed.
-
-# %%
-def configure_diagnostics(mesh, velocity, gradient):
-    """Construct the two boundary heat fluxes and the velocity integral."""
-    top_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Top")
-    bottom_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Bottom")
-    speed_squared = uw.maths.Integral(mesh, velocity.sym.dot(velocity.sym))
-    return top_flux, bottom_flux, speed_squared
-
-# %% tags=["active-ipynb"]
-# top_flux, bottom_flux, speed_squared = configure_diagnostics(mesh, velocity, gradient)
-
-# %% [markdown]
-# ## Advance the coupled equations
+# \begin{aligned}
+# v_{rms}  =  \sqrt{ \frac{ \int_V (\mathbf{v}.\mathbf{v}) dV } {\int_V dV} }
+# \end{aligned}
 #
-# At each step solve Stokes, set the timestep, advance temperature, and
-# record the heat fluxes and RMS velocity.
+# where $\bf{v}$ denotes the velocity field and $V$ is the volume of the box.
 
 # %%
-def timestep(stokes, transport, resolution, steps, top_flux, bottom_flux, speed_squared):
-    """Advance the coupled model and collect diagnostic history."""
-    elapsed = 0.0
-    results = []
-    for _ in range(steps):
-        stokes.solve(zero_init_guess=True)
-        dt = float(min(0.5 * stokes.estimate_dt(), 0.25 / resolution**2))
-        transport.solve(zero_init_guess=False, timestep=dt)
-        elapsed += dt
-        results.append((
-            elapsed, float(top_flux.evaluate()), float(bottom_flux.evaluate()),
-            float(np.sqrt(speed_squared.evaluate())),
-        ))
-    return np.array(results)
+# underworld3 function for calculating the rms velocity 
+def v_rms(mesh = meshbox, v_solution = v_soln): 
+    # v_soln must be a variable of mesh
+    v_rms = math.sqrt(uw.maths.Integral(mesh, v_solution.fn.dot(v_solution.fn)).evaluate())
+    return v_rms
 
-# %% tags=["active-ipynb"]
-# history = timestep(stokes, transport, resolution, steps, top_flux, bottom_flux, speed_squared)
-# history
+#print(f'initial v_rms = {v_rms()}')
 
 # %% [markdown]
-# ## Plot top and bottom heat fluxes
-
-# %% tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
+# #### Surface integrals
+# Since there is no uw3 function yet to calculate the surface integral, we define one.  \
+# The surface integral of a function, $f_i(\mathbf{x})$, is approximated as:  
 #
-# fig, ax = plt.subplots()
-# ax.plot(history[:, 0], history[:, 1], label="Top")
-# ax.plot(history[:, 0], history[:, 2], "--", label="Bottom")
-# ax.set(xlabel="Nondimensional time", ylabel="Nusselt number")
-# ax.legend(frameon=False)
-# plt.show()
-
-# %% [markdown]
-# ## Compose the same stages for the CLI and tests
-
-# %%
-def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
-    """Return time, top and bottom Nusselt numbers, and RMS velocity."""
-    mesh, velocity, pressure, temperature = build_fields(resolution)
-    stokes, density, adiabatic_temperature = configure_stokes(
-        mesh, velocity, pressure, temperature, formulation,
-    )
-    transport, gradient = configure_transport(
-        mesh, velocity, temperature, stokes, density, adiabatic_temperature,
-    )
-    initialize_temperature(temperature, perturbation)
-    diagnostics = configure_diagnostics(mesh, velocity, gradient)
-    return timestep(stokes, transport, resolution, steps, *diagnostics)
-
-# %% [markdown]
-# ## Command-line entry point
+# \begin{aligned}
+# F_i = \int_V f_i(\mathbf{x}) S(\mathbf{x})  dV  
+# \end{aligned}
+#
+# With $S(\mathbf{x})$ defined as an un-normalized Gaussian function with the maximum at $z = a$  - the surface we want to evaluate the integral in (e.g. z = 1 for surface integral at the top surface):
+#
+# \begin{aligned}
+# S(\mathbf{x}) = exp \left( \frac{-(z-a)^2}{2\sigma ^2} \right)
+# \end{aligned}
+#
+# In addition, the full-width at half maximum is set to 1/res so the standard deviation, $\sigma$ is calculated as: 
+#
+# \begin{aligned}
+# \sigma = \frac{1}{2}\frac{1}{\sqrt{ 2 log 2}}\frac{1}{res} 
+# \end{aligned}
 
 # %%
-def main(default_formulation="tala"):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--formulation", choices=("tala", "eba"), default=default_formulation)
-    parser.add_argument("--resolution", type=int, default=16)
-    parser.add_argument("--steps", type=int, default=5)
-    parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    if args.resolution < 4 or args.steps < 1:
-        parser.error("Use at least four cells across and a positive step count.")
-    series = solve(args.formulation, args.resolution, steps=args.steps)
+# function for calculating the surface integral 
+def surface_integral(mesh, uw_function, mask_fn):
+
+    calculator = uw.maths.Integral(mesh, uw_function * mask_fn)
+    value = calculator.evaluate()
+
+    calculator.fn = mask_fn
+    norm = calculator.evaluate()
+
+    integral = value / norm
+
+    return integral
+
+''' set-up surface expressions for calculating Nu number '''
+sdev = 0.5*(1/math.sqrt(2*math.log(2)))*(1/res) 
+
+up_surface_defn_fn = sympy.exp(-((z - 1)**2)/(2*sdev**2)) # at z = 1
+lw_surface_defn_fn = sympy.exp(-(z**2)/(2*sdev**2)) # at z = 0
+
+# %%
+# functions for calculating the viscous dissipation and adiabatic heating integrals 
+# used for checking since they should be equal
+visc_diss_int_calc = uw.maths.Integral(meshbox, visc_diss)
+adiab_heat_int_calc = uw.maths.Integral(meshbox, adiab_heat)
+
+# %% [markdown]
+# ### Main simulation loop
+
+# %%
+t_step = 0
+time = 0.
+
+timeVal =  np.zeros(nsteps)*np.nan
+vrmsVal =  np.zeros(nsteps)*np.nan
+NuVal =  np.zeros(nsteps)*np.nan
+viscDissVal = np.zeros(nsteps)*np.nan
+adiabHeatVal = np.zeros(nsteps)*np.nan
+
+# %%
+#### Convection model / update in time
+# NOTE: There is a strange interaction here between the solvers if the zero_guess is set to False
+while t_step < nsteps:
+    vrmsVal[t_step] = v_rms()
+    timeVal[t_step] = time
+
+    stokes.solve(zero_init_guess=True) # originally True
+    delta_t = stokes.estimate_dt()
+    adv_diff.solve(timestep=delta_t, zero_init_guess=False) # originally False
+
+    # calculate Nusselt number
+    # for this case, top surface is set to 1, while bottom is set to 0
+    dTdZ_calc.solve()
+    up_int = surface_integral(meshbox, dTdZ.sym[0], up_surface_defn_fn)
+    lw_int = surface_integral(meshbox, t_soln.sym[0], lw_surface_defn_fn)
+
+    Nu = -up_int/lw_int
+
+    NuVal[t_step] = -up_int/lw_int
+
+    # calculate the integrals of viscous dissipation and adiabatic heating
+    viscDissVal[t_step] = visc_diss_int_calc.evaluate()
+    adiabHeatVal[t_step] = adiab_heat_int_calc.evaluate()
+
     if uw.mpi.rank == 0:
-        output = args.output or Path(f"king-{args.formulation}.csv")
-        np.savetxt(output, series, delimiter=",", comments="",
-                   header="time,nusselt_top,nusselt_bottom,rms_velocity")
-        print(f"{args.formulation.upper()} last row: {series[-1]}")
+        print("Timestep {}, dt {}".format(t_step, delta_t))
+        print(f'v_rms = {vrmsVal[t_step]}, Nu = {NuVal[t_step]}')
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+        # ''' save mesh variables together with mesh '''
+        # if t_step % save_every == 0 and not use_checkpoint:
+        #     print("Saving checkpoint for time step: ", t_step)
+        #     meshbox.write_timestep_xdmf(filename = outfile, meshVars=[v_soln, p_soln, t_soln, dTdZ], index=0)
+
+    # early stopping criterion
+    if t_step > 1 and abs((NuVal[t_step] - NuVal[t_step - 1])/NuVal[t_step]) < epsilon_lr:
+        break
+
+    t_step += 1
+    time   += delta_t
+
+# # save final mesh variables in the run 
+# if not use_checkpoint:
+#     os.makedirs("../TALA_meshes", exist_ok = True)
+#     expt_name = "TALA_Ra1e4_res" + str(res)
+#     savefile = "{}_ts{}.h5".format(expt_name,t_step)
+#     # save final mesh variables in the run 
+#     meshbox.write_timestep_xdmf(filename = outfile, meshVars=[v_soln, p_soln, t_soln, dTdZ, sigma_zz], index=0)
+
+# %%
+# Calculate some benchmark values
+if uw.mpi.rank == 0:
+    print("RMS velocity at the final time step is {}.".format(v_rms()))
+    print("Nusselt number at the final time step is {}.".format(Nu))
+
+
+
+# %%

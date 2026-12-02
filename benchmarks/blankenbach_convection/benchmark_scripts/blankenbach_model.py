@@ -1,216 +1,616 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # Blankenbach convection, case 1a
+# # Constant viscosity convection, Cartesian domain (benchmark)
 #
-# Examine boundary Nusselt numbers and RMS velocity for thermal convection.
-# Zero initial perturbation gives a conductive reference with unit Nusselt number.
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Imports
+#
+# This example solves 2D dimensionless isoviscous thermal convection with a Rayleigh number, for comparison with the [Blankenbach et al. (1989) benchmark](https://academic.oup.com/gji/article/98/1/23/622167).
+#
+# We set up a v, p, T system in which we will solve for a steady-state T field in response to thermal boundary conditions and then use the steady-state T field to compute a stokes flow in response.
+#
 
 # %%
-"""Blankenbach case 1a: isoviscous thermal convection at Rayleigh number 10,000."""
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
 
-import argparse
-from pathlib import Path
+import underworld3 as uw
+from underworld3.systems import Stokes
+from underworld3 import function
 
+import os
+import math
 import numpy as np
 import sympy
-import underworld3 as uw
 
 # %% [markdown]
-# ## Benchmark inputs
-#
-# The default notebook checks the conductive limit. Set a nonzero perturbation to start convection.
-
-# %% tags=["active-ipynb"]
-# resolution = 6
-# steps = 2
-# perturbation = 0.0
-# steady_tolerance = None
-
-# %% [markdown]
-# ## Build the mesh and fields
-#
-# Create a triangular unit square and fields for velocity, pressure and temperature.
+# ### Set parameters to use 
 
 # %%
-def create_fields(resolution):
-    mesh = uw.meshing.UnstructuredSimplexBox(
-        minCoords=(0.0, 0.0), maxCoords=(1.0, 1.0),
-        cellSize=1 / resolution, qdegree=3,
-    )
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
-    return mesh, velocity, pressure, temperature
+params = uw.Params(
+    uw_Ra      = 1e4,
+    uw_res     = 16,
+    uw_n_steps = 5,
+    uw_infile  = None,
+)
 
-# %% tags=["active-ipynb"]
-# mesh, velocity, pressure, temperature = create_fields(resolution)
+Ra     = params.uw_Ra
+res    = params.uw_res
+nsteps = params.uw_n_steps
+infile = params.uw_infile
+
+show_plot = False
+
+k = 1.0 #### diffusivity
+
+boxLength = 1.0
+boxHeight = 1.0
+tempMin   = 0.
+tempMax   = 1.
+
+viscosity = 1
+
+epsilon_lr = 1e-8   ### criteria for early stopping; relative change of the Vrms in between iterations
+
+##########
+# parameters needed for saving checkpoints
+# can set outdir to None if you don't want to save anything
+outDir = "./output/convection_16/"
+save_every = 10
+# example infile settings:
+# infile = "./output/convection_16/checkpoint"  # matches petsc_save_checkpoint output
+
+if uw.mpi.rank == 0:
+    os.makedirs(outDir, exist_ok=True)
 
 # %% [markdown]
-# ## Set up the coupled solvers
-#
-# The Stokes body force uses the temperature anomaly. Its velocity advects heat in the transport solve.
+# ### Create mesh and variables
 
 # %%
-def configure_solvers(mesh, velocity, pressure, temperature):
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    stokes.constitutive_model.Parameters.viscosity = 1.0
-    # Absorb the conductive state's gradient force into the pressure. This
-    # leaves the same continuum flow and avoids discrete hydrostatic drift.
-    stokes.bodyforce = sympy.Matrix([0, 1e4 * (temperature.sym[0] - (1 - mesh.X[1]))])
-    for side in ("Left", "Right"):
-        stokes.add_dirichlet_bc((0.0, None), side)
-    for side in ("Top", "Bottom"):
-        stokes.add_dirichlet_bc((None, 0.0), side)
-    stokes.petsc_use_pressure_nullspace = True
-    stokes.tolerance = 1e-8
+meshbox = uw.meshing.UnstructuredSimplexBox(
+                                                minCoords=(0.0, 0.0), 
+                                                maxCoords=(boxLength, boxHeight), 
+                                                cellSize=1.0 /res,
+                                                qdegree = 3
+                                        )
+
+# meshbox = uw.meshing.StructuredQuadBox(minCoords=(0.0, 0.0), maxCoords=(boxLength, boxHeight), elementRes=(res,res), qdegree = 3)
+
+
+# %%
+# visualise the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 750]
+    pv.global_theme.camera["position"] = [0.0, 0.0, -5.0]
+    pv.global_theme.show_edges = True
+    pv.global_theme.axes.show = True
+
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(meshbox)
+    pl = pv.Plotter()
+
+    # pl.add_mesh(pvmesh,'Black', 'wireframe', opacity=0.5)
+    pl.add_mesh(pvmesh, edge_color="Black", show_edges=True)
+
+    pl.show(cpos="xy")
+
+# %%
+v_soln = uw.discretisation.MeshVariable("U", meshbox, meshbox.dim, degree=2) # degree = 2
+p_soln = uw.discretisation.MeshVariable("P", meshbox, 1, degree=1) # degree = 1
+t_soln = uw.discretisation.MeshVariable("T", meshbox, 1, degree=3) # degree = 3
+
+# additional variable for the gradient
+dTdZ = uw.discretisation.MeshVariable(r"\partial T/ \partial \Z", # FIXME: Z should not be a function of x, y, z 
+                                      meshbox, 
+                                      1, 
+                                      degree = 3) # degree = 3
+
+# variable containing stress in the z direction
+sigma_zz = uw.discretisation.MeshVariable(r"\sigma_{zz}",  
+                                        meshbox, 
+                                        1, degree=2) # degree = 3 
+
+x, z = meshbox.X
+
+# projection object to calculate the gradient along Z
+dTdZ_calc = uw.systems.Projection(meshbox, dTdZ)
+dTdZ_calc.uw_function = t_soln.sym.diff(z)[0]
+dTdZ_calc.smoothing = 1.0e-3
+dTdZ_calc.petsc_options.delValue("ksp_monitor")
+
+
+# %% [markdown]
+# ### System set-up 
+# Create solvers and set boundary conditions
+
+# %%
+# Create Stokes object
+
+stokes = Stokes(
+    meshbox,
+    velocityField=v_soln,
+    pressureField=p_soln,
+)
+
+# try these
+#stokes.petsc_options['pc_type'] = 'lu' # lu if linear
+# stokes.petsc_options["snes_max_it"] = 1000
+#stokes.tolerance = 1.0e-3
+
+# stokes.petsc_options["snes_atol"] = 1e-6
+# stokes.petsc_options["snes_rtol"] = 1e-6
+
+
+#stokes.petsc_options["ksp_rtol"]  = 1e-5 # reduce tolerance to increase speed
+
+# Set solve options here (or remove default values
+# stokes.petsc_options.getAll()
+
+#stokes.petsc_options["snes_rtol"] = 1.0e-6
+# stokes.petsc_options["fieldsplit_pressure_ksp_monitor"] = None
+# stokes.petsc_options["fieldsplit_velocity_ksp_monitor"] = None
+# stokes.petsc_options["fieldsplit_pressure_ksp_rtol"] = 1.0e-6
+# stokes.petsc_options["fieldsplit_velocity_ksp_rtol"] = 1.0e-2
+# stokes.petsc_options.delValue("pc_use_amat")
+
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+stokes.constitutive_model.Parameters.viscosity = viscosity
+stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity
+stokes.saddle_preconditioner = 1.0 / viscosity
+
+# Free-slip boundary conditions
+stokes.add_dirichlet_bc((sympy.oo, 0.0), "Bottom")
+stokes.add_dirichlet_bc((sympy.oo, 0.0), "Top")
+stokes.add_dirichlet_bc((0.0, sympy.oo), "Left")
+stokes.add_dirichlet_bc((0.0, sympy.oo), "Right")
+
+
+#### buoyancy_force = rho0 * (1 + (beta * deltaP) - (alpha * deltaT)) * gravity
+# buoyancy_force = (1 * (1. - (1 * (t_soln.sym[0] - tempMin)))) * -1
+buoyancy_force = Ra * t_soln.sym[0]
+stokes.bodyforce = sympy.Matrix([0, buoyancy_force])
+
+# %%
+# Create adv_diff object
+
+adv_diff = uw.systems.AdvDiffusionSLCN(
+    meshbox,
+    u_Field=t_soln,
+    V_fn=v_soln,
+)
+
+adv_diff.constitutive_model = uw.constitutive_models.DiffusionModel
+adv_diff.constitutive_model.Parameters.diffusivity = k
+
+adv_diff.theta = 0.5
+
+# Dirichlet boundary conditions for temperature
+adv_diff.add_dirichlet_bc(1.0, "Bottom")
+adv_diff.add_dirichlet_bc(0.0, "Top")
+
+adv_diff.petsc_options["pc_gamg_agg_nsmooths"] = 5
+
+# %% [markdown]
+# ### Set initial temperature field 
+#
+# The initial temperature field is set to a sinusoidal perturbation. 
+
+# %%
+if infile is None:
+    pertStrength = 0.1
+
+    T_init = (tempMin + (tempMax - tempMin) * (boxHeight - z)
+              + pertStrength * sympy.cos(sympy.pi * x / boxLength) * sympy.sin(sympy.pi * z / boxLength))
+
+    t_soln.data[:] = 0.
+    t_soln.data[:, 0] = np.clip(uw.function.evaluate(T_init, t_soln.coords).squeeze(), tempMin, tempMax)
+    uw.pprint("Initializing temperature since infile is None ...")
+else:
+    t_soln.read_timestep(data_filename=infile,
+                         data_name="T",
+                         index=0,
+                         outputPath=outDir)
+    uw.pprint("Reading t_soln from checkpoint file ...")
+    uw.pprint(f"min/max temp: {t_soln.data.min():.4f} / {t_soln.data.max():.4f}", proc="all")
+
+
+# %% [markdown]
+# ### Some plotting and analysis tools 
+
+# %%
+# check the mesh if in a notebook / serial
+# allows you to visualise the mesh and the mesh variable
+'''FIXME: change this so it's better'''
+
+def plotFig(meshbox, s_field, v_field, s_field_name, save_fname = None, with_arrows = False, cmap = "coolwarm"): 
+    """
+    s_field - scalar field - corresponds to colors
+    v_field - vector field - usually the velocity - 2 components
+    """
     if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
 
-    transport = uw.systems.AdvDiffusionSLCN(
-        mesh, u_Field=temperature, V_fn=velocity, order=1, theta=0.5
-    )
-    transport.constitutive_model = uw.constitutive_models.DiffusionModel
-    transport.constitutive_model.Parameters.diffusivity = 1.0
-    transport.add_dirichlet_bc(0.0, "Top")
-    transport.add_dirichlet_bc(1.0, "Bottom")
-    return stokes, transport
+        import pyvista as pv
 
-# %% tags=["active-ipynb"]
-# stokes, transport = configure_solvers(mesh, velocity, pressure, temperature)
+        pv.global_theme.window_size = [500, 500]
+        pvmesh = uw.visualisation.mesh_to_pv_mesh(meshbox)
+        pv.global_theme.anti_aliasing = None #"ssaa", "msaa", "fxaa", or None
 
-# %% [markdown]
-# ## Set the initial temperature
-#
-# Start from the linear conducting profile and add a perturbation that vanishes on the horizontal walls.
+        velocity = np.zeros((meshbox.data.shape[0], 3))
+        velocity[:, 0] = uw.function.evaluate(v_field.sym[0], meshbox.data)
+        velocity[:, 1] = uw.function.evaluate(v_field.sym[1], meshbox.data)
 
-# %%
-def initialise_temperature(temperature, perturbation):
-    x, y = temperature.coords.T
-    initial = np.clip(1 - y + perturbation * np.cos(np.pi * x) * np.sin(np.pi * y), 0, 1)
-    temperature.array[...] = initial.reshape(-1, 1, 1)
+        #pvmesh.point_data["V"] = velocity / 10
 
-# %% tags=["active-ipynb"]
-# initialise_temperature(temperature, perturbation)
+        points = np.zeros((s_field.coords.shape[0], 3))
+        points[:, 0] = s_field.coords[:, 0]
+        points[:, 1] = s_field.coords[:, 1]
 
-# %% [markdown]
-# ## Prepare boundary heat flux and velocity diagnostics
-#
-# Integrate the vertical temperature gradient on both horizontal walls and the squared speed over the unit square.
+        point_cloud = pv.PolyData(points)
 
-# %%
-def prepare_diagnostics(mesh, velocity, temperature):
-    gradient = temperature.gradient()
-    top_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Top")
-    bottom_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Bottom")
-    velocity_squared = uw.maths.Integral(mesh, velocity.sym.dot(velocity.sym))
+        point_cloud.point_data[s_field_name] = uw.function.evaluate(s_field.fn, points[:, 0:2])
 
-    def measure(elapsed):
-        return (
-            elapsed, float(top_flux.evaluate()), float(bottom_flux.evaluate()),
-            float(np.sqrt(velocity_squared.evaluate())),
+        skip = 2
+        num_row = len(meshbox._centroids[::skip, 0])
+
+        cpoints = np.zeros((num_row, 3))
+        cpoints[:, 0] = meshbox._centroids[::skip, 0]
+        cpoints[:, 1] = meshbox._centroids[::skip, 1]
+
+        cpoint_cloud = pv.PolyData(cpoints)
+
+        # pvstream = pvmesh.streamlines_from_source(
+        #     cpoint_cloud,
+        #     vectors="V",
+        #     integrator_type=2,
+        #     integration_direction="forward",
+        #     compute_vorticity=False,
+        #     max_steps=1000,
+        #     surface_streamlines=True,
+        # )
+ 
+        pl = pv.Plotter()
+
+        skip = 2
+
+        num_row = len(v_field.coords[::skip, 0:2])
+
+        arrow_loc = np.zeros((num_row, 3))
+        arrow_loc[:, 0:2] = v_field.coords[::skip, 0:2]
+
+        arrow_length = np.zeros((num_row, 3))
+        arrow_length[:, 0] = v_field.data[::skip, 0]
+        arrow_length[:, 1] = v_field.data[::skip, 1]
+
+        pl = pv.Plotter()
+
+        #pl.add_mesh(pvmesh,'Gray', 'wireframe')
+
+        pl.add_mesh(
+            pvmesh, cmap=cmap, edge_color="Black",
+            show_edges=True, use_transparency=False, opacity=0.1,
         )
 
-    return measure
+      
+        if with_arrows:
+            pl.add_arrows(arrow_loc, arrow_length, mag=0.04, opacity=0.8)
+        else:
+            pl.add_points(point_cloud, cmap=cmap, point_size=18, opacity=0.8)
 
-# %% tags=["active-ipynb"]
-# measure = prepare_diagnostics(mesh, velocity, temperature)
+
+        # pl.add_mesh(pvstream, opacity=0.5)
+        # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+        # pl.add_points(pdata)
+
+        pl.show(cpos="xy", jupyter_backend = "trame")
+
+        if save_fname is not None:
+            #pl.save_graphic(save_fname, dpi = 300)
+            pl.image_scale = 3
+            pl.screenshot(save_fname) 
+
+        pvmesh.clear_data()
+        pvmesh.clear_point_data()
+        
+        
+if show_plot:
+    plotFig(meshbox, t_soln, v_soln, "T", save_fname = None, with_arrows = False, cmap = "coolwarm")
 
 # %% [markdown]
-# ## Advance the convection model
+# #### RMS velocity
+# The root mean squared velocity, $v_{rms}$, is defined as: 
 #
-# Solve Stokes, choose a timestep, then solve heat transport. Record the metrics after each step.
+#
+# \begin{aligned}
+# v_{rms}  =  \sqrt{ \frac{ \int_V (\mathbf{v}.\mathbf{v}) dV } {\int_V dV} }
+# \end{aligned}
+#
+# where $\bf{v}$ denotes the velocity field and $V$ is the volume of the box.
 
 # %%
-def advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance):
-    elapsed = 0.0
-    results = []
-    for _ in range(steps):
-        stokes.solve(zero_init_guess=True)
-        dt = float(min(0.5 * stokes.estimate_dt(), 0.25 / resolution**2))
-        transport.solve(timestep=dt, zero_init_guess=False)
-        elapsed += dt
-        results.append(measure(elapsed))
-        if steady_tolerance is not None and len(results) > 3:
-            current = np.array(results[-1][1:])
-            previous = np.array(results[-2][1:])
-            relative_change = np.abs(current - previous) / np.maximum(np.abs(current), 1e-12)
-            if np.all(relative_change < steady_tolerance) and abs(current[0] - current[1]) < 0.01:
-                break
-    return np.array(results)
+# underworld3 function for calculating the rms velocity 
 
-# %% tags=["active-ipynb"]
-# history = advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance)
+def v_rms(mesh = meshbox, v_solution = v_soln):
+    # v_soln must be a variable of mesh
+    v_rms = np.sqrt(uw.maths.Integral(mesh, v_solution.fn.dot(v_solution.fn)).evaluate())
+    return v_rms
+
+#print(f'initial v_rms = {v_rms()}')
 
 # %% [markdown]
-# ## Inspect the conducting reference
+# #### Surface integrals
+# Since there is no uw3 function yet to calculate the surface integral, we define one.  \
+# The surface integral of a function, $f_i(\mathbf{x})$, is approximated as:  
 #
-# Pure conduction gives unit Nusselt number at both walls and zero flow.
-
-# %% tags=["active-ipynb"]
-# print("Time, top Nusselt, bottom Nusselt, RMS speed:")
-# print(history[-1])
-
-# %% [markdown]
-# ## Plot the two wall heat fluxes
-
-# %% tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
+# \begin{aligned}
+# F_i = \int_V f_i(\mathbf{x}) S(\mathbf{x})  dV  
+# \end{aligned}
 #
-# fig, ax = plt.subplots()
-# ax.plot(history[:, 0], history[:, 1], "o-", label="Top")
-# ax.plot(history[:, 0], history[:, 2], "s--", label="Bottom")
-# ax.axhline(1, color="black", linestyle=":", label="Conduction")
-# ax.set(xlabel="Time", ylabel="Nusselt number")
-# ax.legend()
-# plt.show()
-
-# %% [markdown]
-# ## Command-line entry point
+# With $S(\mathbf{x})$ defined as an un-normalized Gaussian function with the maximum at $z = a$  - the surface we want to evaluate the integral in (e.g. z = 1 for surface integral at the top surface):
 #
-# The CLI and regression tests call the same stages used above.
+# \begin{aligned}
+# S(\mathbf{x}) = exp \left( \frac{-(z-a)^2}{2\sigma ^2} \right)
+# \end{aligned}
+#
+# In addition, the full-width at half maximum is set to 1/res so the standard deviation, $\sigma$ is calculated as: 
+#
+# \begin{aligned}
+# \sigma = \frac{1}{2}\frac{1}{\sqrt{ 2 log 2}}\frac{1}{res} 
+# \end{aligned}
+#
 
 # %%
-def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
-    """Return a time series of Nusselt numbers and RMS velocity."""
-    mesh, velocity, pressure, temperature = create_fields(resolution)
-    stokes, transport = configure_solvers(mesh, velocity, pressure, temperature)
-    initialise_temperature(temperature, perturbation)
-    measure = prepare_diagnostics(mesh, velocity, temperature)
-    return advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance)
+# function for calculating the surface integral 
+def surface_integral(mesh, uw_function, mask_fn):
+
+    calculator = uw.maths.Integral(mesh, uw_function * mask_fn)
+    value = calculator.evaluate()
+
+    calculator.fn = mask_fn
+    norm = calculator.evaluate()
+
+    integral = value / norm
+
+    return integral
+
+''' set-up surface expressions for calculating Nu number '''
+# the full width at half maximum is set to 1/res
+sdev = 0.5*(1/math.sqrt(2*math.log(2)))*(1/res) 
+
+up_surface_defn_fn = sympy.exp(-((z - 1)**2)/(2*sdev**2)) # at z = 1
+lw_surface_defn_fn = sympy.exp(-(z**2)/(2*sdev**2)) # at z = 0
+
+# %% [markdown]
+# ### Main simulation loop
 
 # %%
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolution", type=int, default=16)
-    parser.add_argument("--steps", type=int, default=5)
-    parser.add_argument("--steady-tolerance", type=float)
-    parser.add_argument("--output", type=Path, default=Path("blankenbach.csv"))
-    args = parser.parse_args()
-    if args.resolution < 4 or args.steps < 1:
-        parser.error("Use at least four cells across and a positive step count.")
-    result = solve(args.resolution, steps=args.steps, steady_tolerance=args.steady_tolerance)
-    if uw.mpi.rank == 0:
-        np.savetxt(args.output, result, delimiter=",", comments="",
-                   header="time,nusselt_top,nusselt_bottom,rms_velocity")
-        print(f"Steps: {len(result)}. Last row: {result[-1]}")
+t_step = 0
+time = 0.
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+timeVal =  np.zeros(nsteps)*np.nan      # time values
+vrmsVal =  np.zeros(nsteps)*np.nan      # v_rms values 
+NuVal =  np.zeros(nsteps)*np.nan        # Nusselt number values
+
+# %%
+#### Convection model / update in time
+
+
+# NOTE: There is a strange interaction here between the solvers if the zero_guess is set to False
+
+
+while t_step < nsteps:
+    vrmsVal[t_step] = v_rms()
+    timeVal[t_step] = time
+
+    stokes.solve(zero_init_guess=True)
+    t_adv = adv_diff.estimate_dt()
+    delta_t = 5 * t_adv
+    adv_diff.solve(timestep=delta_t, zero_init_guess=False)
+
+    # calculate Nusselt number
+    dTdZ_calc.solve()
+    up_int = uw.maths.BdIntegral(meshbox, dTdZ.sym[0], "Top").evaluate()
+    lw_int = uw.maths.BdIntegral(meshbox, t_soln.sym[0], "Bottom").evaluate()
+    NuVal[t_step] = -1. * up_int / lw_int
+    Nu = NuVal[t_step]
+
+    uw.pprint(f"Timestep {t_step}, dt {delta_t}, v_rms {vrmsVal[t_step]}, Nu {NuVal[t_step]}")
+    uw.pprint(f"min/max temp: {t_soln.data.min():.4f} / {t_soln.data.max():.4f}", proc="all", flush=True)
+
+    ''' save mesh variables together with mesh '''
+    if t_step % save_every == 0 and t_step > 0:
+        uw.pprint(f"Saving checkpoint for time step: {t_step}")
+        meshbox.write_timestep("checkpoint", index=0, outputPath=outDir, meshVars=[v_soln, p_soln, t_soln, dTdZ, sigma_zz])
+
+    # early stopping criterion
+    if t_step > 1 and abs((vrmsVal[t_step] - vrmsVal[t_step - 1])/vrmsVal[t_step - 1]) < epsilon_lr:
+        uw.pprint("Stopping criterion reached ...")
+        break
+
+    t_step += 1
+    time   += delta_t
+
+# save final mesh variables in the run
+uw.pprint("End of loop reached ...")
+uw.pprint(f"min/max temp: {t_soln.data.min():.4f} / {t_soln.data.max():.4f}", proc="all", flush=True)
+
+meshbox.write_timestep("checkpoint", index=0, outputPath=outDir, meshVars=[v_soln, p_soln, t_soln, dTdZ, sigma_zz])
+
+# %%
+if uw.mpi.rank == 0:
+        import matplotlib.pyplot as plt
+        # plot how Nu is evolving through time
+        fig,ax = plt.subplots(dpi = 100)
+
+        #ax.hlines(42.865, 0, 2000, linestyle = "--", linewidth = 0.5, color = "gray", label = r"Benchmark $v_{rms}$")
+        ax.plot(np.arange((~np.isnan(vrmsVal)).sum()), 
+                NuVal[~np.isnan(vrmsVal)], 
+                color = "k", 
+                label = str(res) + " x " + str(res))
+
+        ax.legend()
+        ax.set_xlabel("Time step")
+        ax.set_ylabel(r"$v_{rms}$", color = "k")
+
+        #ax.set_xlim([0, 2000])
+        #ax.set_ylim([0, 100])
+
+# %%
+# Calculate benchmark values
+uw.pprint("RMS velocity at the final time step is {}.".format(v_rms()))
+
+# %% [markdown]
+# ### Post-run analysis
+#
+# **Benchmark values**
+# The loop above outputs $v_{rms}$ as a general statistic for the system. For further comparison, the benchmark values for the RMS velocity, $v_{rms}$, Nusselt number, $Nu$, and non-dimensional gradients at the cell corners, $q_1$ and $q_2$, are shown below for different Rayleigh numbers. All benchmark values shown below were determined in Blankenbach *et al.* 1989 by extroplation of numerical results. 
+#
+# | $Ra$ | $v_{rms}$ | $Nu$ | $q_1$ | $q_2$ |
+# | ------------- |:-------------:|:-----:|:-----:|:-----:|
+# | 10$^4$ | 42.865 | 4.884 | 8.059 | 0.589 |
+# | 10$^5$ | 193.215 | 10.535 | 19.079 | 0.723 |
+# | 10$^6$ | 833.990 | 21.972 | 45.964 | 0.877 |
+
+# %%
+# set-up variables to use in calculating the benchmark values 
+sigma_zz_fn = stokes.stress[1, 1]
+
+dTdZ_calc.solve() # recalculate gradient of T along Z
+
+# %% [markdown]
+# ### Calculate the $Nu$ value
+# The Nusselt number is defined as: 
+#
+# \begin{aligned}
+# Nu  =   -h\frac{ \int_{0}^{l} \partial_{z}T(x, z = h) dx} {\int_{0}^{l} T(x, z = 0) dx} 
+# \end{aligned}
+
+# %%
+up_int = surface_integral(meshbox, dTdZ.sym[0], up_surface_defn_fn)
+lw_int = surface_integral(meshbox, t_soln.sym[0], lw_surface_defn_fn)
+
+Nu = -up_int/lw_int
+
+uw.pprint("Calculated value of Nu: {}".format(Nu))
+
+# %% [markdown]
+# ### Calculate the non-dimensional gradients at the cell corners, $q_i$
+# The non-dimensional temperature gradient at the cell corner, $q_i$, is defined as: 
+# \begin{aligned}
+# q  =  \frac{-h}{\Delta T} \left( \frac{\partial T}{\partial z} \right)
+# \end{aligned}
+#    
+# Note that these values depend on the non-dimensional temperature gradient in the vertical direction, $\frac{\partial T}{\partial z}$.
+# These gradients are evaluated at the following points:
+#
+# $q_1$ at $x=0$, $z=h$; $q_2$ at $x=l$, $z=h$;
+#
+# $q_3$ at $x=l$, $z=0$; $q_4$ at $x=0$, $z=0$.   
+
+# %%
+# calculate q values which depend on the temperature gradient fields
+
+q1 = -(boxHeight/(tempMax - tempMin))*uw.function.evaluate(dTdZ.sym[0], np.array([[0., 0.999999*boxHeight]]))[0]
+q2 = -(boxHeight/(tempMax - tempMin))*uw.function.evaluate(dTdZ.sym[0], np.array([[0.999999*boxLength, 0.999999*boxHeight]]))[0]
+q3 = -(boxHeight/(tempMax - tempMin))*uw.function.evaluate(dTdZ.sym[0], np.array([[0.999999*boxLength, 0.]]))[0]
+q4 = -(boxHeight/(tempMax - tempMin))*uw.function.evaluate(dTdZ.sym[0], np.array([[0., 0.]]))[0]
+
+uw.pprint('Rayleigh number = {0:.1e}'.format(Ra))
+uw.pprint('q1 = {0:.3f}; q2 = {1:.3f}'.format(q1.item(), q2.item()))
+uw.pprint('q3 = {0:.3f}; q4 = {1:.3f}'.format(q3.item(), q4.item()))
+
+# %% [markdown]
+# ### Calculate the stress for comparison with benchmark value
+#
+# The stress field for whole box in dimensionless units (King 2009) is:
+# \begin{equation}
+# \tau_{ij} = \eta \frac{1}{2} \left[ \frac{\partial v_j}{\partial x_i} + \frac{\partial v_i}{\partial x_j}\right].
+# \end{equation}
+# For vertical normal stress it becomes:
+# \begin{equation}
+# \tau_{zz} = \eta \frac{1}{2} \left[ \frac{\partial v_z}{\partial z} + \frac{\partial v_z}{\partial z}\right] = \eta \frac{\partial v_z}{\partial z}.
+# \end{equation}
+# This is calculated below.
+
+# %%
+# projection for the stress in the zz direction
+x, y = meshbox.X
+
+stress_calc = uw.systems.Projection(meshbox, sigma_zz)
+stress_calc.uw_function = sigma_zz_fn
+stress_calc.smoothing = 1.0e-3
+stress_calc.petsc_options.delValue("ksp_monitor")
+stress_calc.solve()
+
+# %% [markdown]
+# The vertical normal stress is dimensionalised as: 
+#
+# $$
+#     \sigma_{t} = \frac{\eta_0 \kappa}{\rho g h^2}\tau _{zz} \left( x, z=h\right)
+# $$
+#
+# where all constants are defined below. 
+#
+# Finally, we calculate the topography defined using $h = \sigma_{top} / (\rho g)$. The topography of the top boundary calculated in the left and right corners as given in Table 9 of Blankenbach et al 1989 are:
+#
+# | $Ra$          |    $\xi_1$  | $\xi_2$  |  $x$ ($\xi = 0$) |
+# | ------------- |:-----------:|:--------:|:--------------:|
+# | 10$^4$  | 2254.02   | -2903.23  | 0.539372          |
+# | 10$^5$  | 1460.99   | -2004.20  | 0.529330          |
+# | 10$^6$  | 931.96   | -1283.80  | 0.506490          |
+
+# %%
+# subtract the average value for the benchmark since the mean is set to zero 
+
+mean_sigma_zz_top = -surface_integral(meshbox, 
+                                     sigma_zz.sym[0], 
+                                     up_surface_defn_fn)/boxLength
+
+
+# %%
+# Set parameters in SI units
+
+grav = 10        # m.s^-2
+height = 1.e6    # m 
+rho  = 4.0e3     # g.m^-3
+kappa  = 1.0e-6  # m^2.s^-1
+
+eta0=1.e23
+
+def calculate_topography(coord): # only coord has local scope
+
+    sigma_zz_top = -uw.function.evaluate(sigma_zz.sym[0], coord) - mean_sigma_zz_top
+    
+    # dimensionalise 
+    dim_sigma_zz_top  = ((eta0 * kappa) / (height**2)) * sigma_zz_top
+    topography = dim_sigma_zz_top / (rho * grav)
+    
+    return topography
+
+
+
+# %%
+# topography at the top corners 
+e1 = calculate_topography(np.array([[0, 0.999999*boxHeight]]))
+e2 = calculate_topography(np.array([[0.999999*boxLength, 0.999999*boxHeight]]))
+
+# calculate the x-coordinate with zero stress
+cond = meshbox.X.coords[:, 1] == meshbox.X.coords[:, 1].max()
+up_surface_coords = meshbox.X.coords[cond]
+up_surface_coords[:, 1] = 0.999999*up_surface_coords[:, 1]
+
+abs_topo = abs(calculate_topography(up_surface_coords))
+
+min_abs_topo_coord = up_surface_coords[np.where(abs_topo == abs_topo.min())[0]].flatten()
+
+uw.pprint("Topography [x=0], [x=max] = {0:.2f}, {1:.2f}".format(float(e1[0]), float(e2[0])))
+uw.pprint("x where topo = 0 is at {0:.6f}".format(min_abs_topo_coord[0]))
+
+
+
+# %%
+
+# %%
+
+# %%

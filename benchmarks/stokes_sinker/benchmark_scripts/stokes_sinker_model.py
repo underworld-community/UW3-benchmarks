@@ -1,310 +1,469 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: percent
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # %% [markdown]
-# # Stokes sinker
+# # Linear stokes sinker
 #
-# Track the initial sinking speed of a dense inclusion. The equal-viscosity
-# variant has a bounded-domain reference for comparison.
+# The stokes sinker is a benchmark to test sinking velocities determined by the stokes solver.
 #
-# See the [case README](../README.md) for the reference and validation scope.
-
-# %% [markdown]
-# ## Notebook location
+# Two materials are used, one for the background and one for the sinking ball.
 #
-# Run from the script directory, the case directory, or the repository root.
-
-# %% tags=["active-ipynb"]
-# import sys
-# from pathlib import Path
+# Stokes velocity is calculated and compared with the velocity from the UW model to benchmark the stokes solver
 #
-# notebook_path = Path.cwd() / 'stokes_sinker_model.py'
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / 'benchmark_scripts/stokes_sinker_model.py'
-# if not notebook_path.is_file():
-#     notebook_path = Path.cwd() / 'benchmarks/stokes_sinker/benchmark_scripts/stokes_sinker_model.py'
-# notebook_path = notebook_path.resolve(strict=True)
-# sys.path.insert(0, str(notebook_path.parent))
-
-# %% [markdown]
-# ## Imports and material parameters
+# # Other model benchmarks:
+# - [Aspect benchmarks](https://aspect-documentation.readthedocs.io/en/latest/user/cookbooks/cookbooks/stokes/doc/stokes.html)
+# - [UW2 example](https://github.com/underworldcode/underworld2/blob/master/docs/examples/04_StokesSinker.ipynb)
 
 # %%
-"""Track a dense circular inclusion settling in a bounded 2D Stokes flow."""
-
-import argparse
-import csv
-from dataclasses import asdict, dataclass
-from pathlib import Path
-
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
+from petsc4py import PETSc
+import underworld3 as uw
 import numpy as np
 import sympy
-import underworld3 as uw
+import pyvista as pv
 
-from stokes_sinker_reference import uniform_viscosity_center_velocity
-
-MIN_COORDS = (-1.0, 0.0)
-MAX_COORDS = (1.0, 1.0)
-CENTER = (0.0, 0.7)
-RADIUS = 0.1
-BACKGROUND_VISCOSITY = 1.0
-BACKGROUND_DENSITY = 1.0
-INCLUSION_DENSITY = 10.0
-GRAVITY = 1.0
-INCLUSION_VISCOSITIES = {"legacy": 10.0, "equal-viscosity": 1.0}
-
-
-@dataclass(frozen=True)
-class SinkerStep:
-    variant: str
-    resolution: int
-    step: int
-    time: float
-    time_after: float
-    x: float
-    y: float
-    ux: float
-    uy: float
-    x_after: float
-    y_after: float
-    uy_reference: float | None
-
-
-def _tracer_point(tracer) -> np.ndarray:
-    coordinates = uw.mpi.comm.allgather(np.asarray(tracer.coords))
-    point = np.concatenate(coordinates, axis=0)
-    if point.shape != (1, 2):
-        raise RuntimeError(f"Expected exactly one center tracer, found {len(point)}.")
-    return point
-
-
-# %% [markdown]
-# ## Benchmark inputs
-#
-# Use the equal-viscosity disk to compare with a Fourier reference, or
-# switch to the legacy case for the viscosity-contrast trajectory.
-
-# %% tags=["active-ipynb"]
-# variant = 'equal-viscosity'
-# resolution = 24
-# steps = 1
+import os
 
 # %%
-def validate_inputs(resolution: int, steps: int) -> None:
-    """Reject a mesh or step count below the benchmark's minimum."""
-    if resolution < 8 or steps < 1:
-        raise ValueError("Use a resolution of at least 8 and at least one step.")
-
-# %% [markdown]
-# ## Mesh, velocity, and pressure
-#
-# The two-dimensional box spans x from −1 to 1 and y from 0 to 1.
-# Discretize velocity with Q2 and pressure with continuous Q1.
+petsc4py.__version__
 
 # %%
-def build_fields(resolution: int):
-    """Build the rectangular mesh and its Stokes fields."""
-    mesh = uw.meshing.StructuredQuadBox(
-        minCoords=MIN_COORDS, maxCoords=MAX_COORDS, elementRes=(resolution, resolution),
-    )
-    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1, continuous=True)
-    return mesh, velocity, pressure
+petsc4py.get_config()
 
-# %% tags=["active-ipynb"]
-# validate_inputs(resolution, steps)
-# mesh, velocity, pressure = build_fields(resolution)
-# mesh
-
-# %% [markdown]
-# ## Dense disk and passive center tracer
-#
-# Label particles in the disk as the dense material, then place a separate
-# passive tracer at the initial center.
 
 # %%
-def build_swarms(mesh):
-    """Create the material swarm and the center tracer."""
-    swarm = uw.swarm.Swarm(mesh=mesh)
-    material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
-    swarm.populate(fill_param=2)
-    distance_sq = ((np.asarray(swarm.coords) - np.asarray(CENTER))**2).sum(axis=1)
-    material.data[:, 0] = (distance_sq < RADIUS**2).astype(int)
-
-    tracer = uw.swarm.Swarm(mesh=mesh)
-    tracer.add_particles_with_coordinates(np.array([CENTER]))
-    return swarm, material, tracer
-
-# %% tags=["active-ipynb"]
-# swarm, material, tracer = build_swarms(mesh)
-# material, tracer
-
-# %% [markdown]
-# ## Stokes equations, material laws, and free-slip walls
-#
-# The two materials set the viscosity and vertical buoyancy force.
-# All four walls constrain velocity only in the normal direction.
+show_plot = False
 
 # %%
-def configure_stokes(mesh, velocity, pressure, material, variant: str):
-    """Configure the variable-viscosity Stokes solve."""
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    viscosity = material.createMask([BACKGROUND_VISCOSITY, INCLUSION_VISCOSITIES[variant]])
-    stokes.constitutive_model.Parameters.shear_viscosity_0 = viscosity
-    density = material.createMask([BACKGROUND_DENSITY, INCLUSION_DENSITY])
-    stokes.bodyforce = sympy.Matrix([0.0, -GRAVITY * density])
-    stokes.add_dirichlet_bc((0.0, None), "Left")
-    stokes.add_dirichlet_bc((0.0, None), "Right")
-    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
-    stokes.add_dirichlet_bc((None, 0.0), "Top")
-    stokes.tolerance = 1.0e-8
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-    return stokes
+params = uw.Params(
+    uw_res            = 128,
+    uw_n_steps        = 1,
+    uw_swarm_gpc      = 2,
+    uw_visc_bg        = 1.0,
+    uw_visc_sphere    = 10.0,
+    uw_density_bg     = 1.0,
+    uw_density_sphere = 10.0,
+)
 
-# %% tags=["active-ipynb"]
-# stokes = configure_stokes(mesh, velocity, pressure, material, variant)
-# stokes.bodyforce
+res           = params.uw_res
+nsteps        = params.uw_n_steps
+swarmGPC      = params.uw_swarm_gpc
+viscBG        = params.uw_visc_bg
+viscSphere    = params.uw_visc_sphere
+densityBG     = params.uw_density_bg
+densitySphere = params.uw_density_sphere
 
-# %% [markdown]
-# ## Independent initial-speed reference
-#
-# The equal-viscosity disk has an independent Fourier solution. Compare
-# only its initial speed because the disk changes shape during advection.
+### Recycle rate of particles
+recycle_rate = 0
+
+### stokes tolerance
+stokes_tol = 1e-8
 
 # %%
-def initial_reference_speed(variant: str) -> float | None:
-    """Return the equal-viscosity initial center speed where applicable."""
-    reference = None
-    if variant == "equal-viscosity":
-        reference = uniform_viscosity_center_velocity(
-            MAX_COORDS[0] - MIN_COORDS[0], MAX_COORDS[1] - MIN_COORDS[1],
-            (CENTER[0] - MIN_COORDS[0], CENTER[1] - MIN_COORDS[1]), RADIUS,
-            INCLUSION_DENSITY - BACKGROUND_DENSITY, GRAVITY, BACKGROUND_VISCOSITY,
-        )
-    return reference
-
-# %% tags=["active-ipynb"]
-# reference = initial_reference_speed(variant)
-# reference
-
-# %% [markdown]
-# ## Solve and advect the swarms
-#
-# Solve Stokes, measure the current tracer velocity, and advance both swarms.
-# Retain each tracer position before and after advection.
+# define some names for our index
+materialLightIndex = 0
+materialHeavyIndex = 1
 
 # %%
-def advance_sinker(
-    velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
-) -> list[SinkerStep]:
-    """Solve, sample, and advect at each step."""
-    results = []
-    time = 0.0
-    for step in range(steps):
-        before = _tracer_point(tracer)
-        stokes.solve()
-        reason = stokes.snes.getConvergedReason()
-        if reason <= 0:
-            raise RuntimeError(f"Stokes sinker did not converge (PETSc SNES reason {reason}).")
-
-        ux, uy = np.asarray(uw.function.global_evaluate(velocity.sym, before)).reshape(-1)
-        dt = float(stokes.estimate_dt())
-        if not np.isfinite(dt) or dt <= 0:
-            raise RuntimeError(f"Stokes sinker returned an invalid timestep: {dt}.")
-        swarm.advection(stokes.u.sym, dt, corrector=False, evalf=True)
-        tracer.advection(stokes.u.sym, dt, corrector=False, evalf=True)
-        after = _tracer_point(tracer)
-        results.append(SinkerStep(
-            variant, resolution, step, time, time + dt,
-            *map(float, before[0]), float(ux), float(uy),
-            *map(float, after[0]), reference if step == 0 else None,
-        ))
-        time += dt
-    return results
-
-# %% tags=["active-ipynb"]
-# history = advance_sinker(
-#     velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
-# )
-
-# %% [markdown]
-# ## Inspect and plot the tracer displacement
-#
-# The first row also stores the initial Fourier velocity for the
-# equal-viscosity variant.
-
-# %% tags=["active-ipynb"]
-# history
-
-# %% tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
-#
-# times = [row.time for row in history] + [history[-1].time_after]
-# heights = [row.y for row in history] + [history[-1].y_after]
-# fig, ax = plt.subplots()
-# ax.plot(times, heights, "o-")
-# ax.set(xlabel="Nondimensional time", ylabel="Tracer height")
-# plt.show()
-
-# %% [markdown]
-# ## Compose the same stages for the CLI and tests
+# Set size and position of dense sphere.
+sphereRadius = 0.1
+sphereCentre = (0., 0.7)
 
 # %%
-def solve(
-    variant: str, resolution: int, steps: int = 1,
-) -> list[SinkerStep]:
-    """Run the Stokes solve and marker advection for the requested number of steps."""
-    validate_inputs(resolution, steps)
-    mesh, velocity, pressure = build_fields(resolution)
-    swarm, material, tracer = build_swarms(mesh)
-    stokes = configure_stokes(mesh, velocity, pressure, material, variant)
-    reference = initial_reference_speed(variant)
-    return advance_sinker(
-        velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
-    )
+#### output folder name
+outputPath = f"output/sinker_eta{viscSphere}_rho{densitySphere}/"
+
+if uw.mpi.rank==0:      
+    ### create folder if not run before
+    if not os.path.exists(outputPath):
+        os.makedirs(outputPath)
 
 # %% [markdown]
-# ## Command-line entry point
+# ### Create mesh
 
 # %%
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--variant", choices=INCLUSION_VISCOSITIES, default="legacy")
-    parser.add_argument("--resolution", type=int, default=128)
-    parser.add_argument("--steps", type=int, default=1)
-    parser.add_argument("--output", type=Path, help="Optional CSV path for tracer results")
-    args = parser.parse_args()
-    if args.resolution < 8 or args.steps < 1:
-        parser.error("Use a resolution of at least 8 and at least one step.")
 
-    results = solve(args.variant, args.resolution, args.steps)
+# mesh = uw.meshing.UnstructuredSimplexBox(minCoords=(xmin, ymin), maxCoords=(xmax, ymax), cellSize=1.0 / resy, regular=False)
+
+
+mesh = uw.meshing.StructuredQuadBox(minCoords=(-1.0, 0.0), maxCoords=(1.0, 1.0),  elementRes=(res,res))
+
+
+# check the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # with mesh1.access():
+        # usol = stokes.u.data.copy()
+
+
+    pl = pv.Plotter(window_size=(750, 750))
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_mesh(
+    #     pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="T", use_transparency=False, opacity=0.5
+    # )
+
+    # with swarm.access('M'):
+    #     points = np.zeros((swarm.data.shape[0], 3))
+    #     points[:, 0] = swarm.data[:, 0]
+    #     points[:, 1] = swarm.data[:, 1]
+        
+    #     point_cloud = pv.PolyData(points)
+        
+    #     point_cloud.point_data["M"] = material.data.copy()
+        
+    # pl.add_points(point_cloud, render_points_as_spheres=False, point_size=5, opacity=0.5)
+    
+    # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+    # pl.add_points(pdata)
+
+    pl.show(cpos="xy")
+
+
+# %% [markdown]
+# ### Create Stokes object
+
+# %%
+v = uw.discretisation.MeshVariable('U',    mesh,  mesh.dim, degree=2 )
+# p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1 )
+p = uw.discretisation.MeshVariable('P',    mesh, 1, degree=1,  continuous=True)
+
+strain_rate_inv2 = uw.discretisation.MeshVariable("SR", mesh, 1, degree=2)
+dev_stress_inv2 = uw.discretisation.MeshVariable("stress", mesh, 1, degree=1)
+node_viscosity = uw.discretisation.MeshVariable("viscosity", mesh, 1, degree=1)
+
+# timeField      = uw.discretisation.MeshVariable("time", mesh, 1, degree=1)
+# materialField  = uw.discretisation.MeshVariable("material", mesh, 1, degree=1)
+
+
+# %%
+stokes = uw.systems.Stokes(mesh, velocityField=v, pressureField=p )
+
+# %%
+stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+
+# %% [markdown]
+# #### Setup swarm
+
+# %%
+swarm = uw.swarm.Swarm(mesh=mesh)
+material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
+swarm.populate(fill_param=2)
+
+material.data[...] = materialLightIndex
+
+cx, cy, r, m = sphereCentre[0], sphereCentre[1], sphereRadius, materialHeavyIndex
+inside = (swarm.data[:, 0] - cx) ** 2 + (swarm.data[:, 1] - cy) ** 2 < r**2
+material.data[inside] = m
+
+
+
+
+
+# %%
+
+# location of tracer at bottom of sinker
+x_pos = sphereCentre[0]
+y_pos = sphereCentre[1]
+
+tracer_coord = np.vstack([x_pos, y_pos]).T
+
+tracer = uw.swarm.Swarm(mesh=mesh)
+tracer.add_particles_with_coordinates(tracer_coord)
+
+# %%
+# check the mesh if in a notebook / serial
+
+if show_plot and uw.mpi.size == 1:
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # with mesh1.access():
+        # usol = stokes.u.data.copy()
+
+
+    pl = pv.Plotter(window_size=(750, 750))
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_mesh(
+    #     pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="T", use_transparency=False, opacity=0.5
+    # )
+
+    points = np.zeros((swarm.data.shape[0], 3))
+    points[:, 0] = swarm.data[:, 0]
+    points[:, 1] = swarm.data[:, 1]
+
+    point_cloud = pv.PolyData(points)
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+    pl.add_points(point_cloud, render_points_as_spheres=False, point_size=5, opacity=0.5)
+
+    # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+    # pl.add_points(pdata)
+
+    pl.show(cpos="xy")
+
+# %% [markdown]
+# ##### Additional mesh vars to save
+# - create projections to save variables to the mesh
+
+# %%
+nodal_strain_rate_inv2 = uw.systems.Projection(mesh, strain_rate_inv2)
+nodal_strain_rate_inv2.uw_function = stokes.Unknowns.Einv2
+nodal_strain_rate_inv2.smoothing = 0.
+nodal_strain_rate_inv2.petsc_options.delValue("ksp_monitor")
+
+nodal_visc_calc = uw.systems.Projection(mesh, node_viscosity)
+nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+nodal_visc_calc.smoothing = 0.
+nodal_visc_calc.petsc_options.delValue("ksp_monitor")
+
+
+nodal_tau_inv2 = uw.systems.Projection(mesh, dev_stress_inv2)
+nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+nodal_tau_inv2.smoothing = 0.
+nodal_tau_inv2.petsc_options.delValue("ksp_monitor")
+
+# matProj = uw.systems.Projection(mesh, materialField)
+# matProj.uw_function = materialVariable.sym[0]
+# matProj.smoothing = 0.
+# matProj.petsc_options.delValue("ksp_monitor")
+
+
+### create function to update fields
+def updateFields(time):
+    
+    # with mesh.access(timeField):
+    #     timeField.data[:,0] = dim(time, u.megayear).m
+
+    nodal_strain_rate_inv2.solve()
+
+    
+    # matProj.uw_function = materialVariable.sym[0] 
+    # matProj.solve(_force_setup=True)
+
+
+    nodal_visc_calc.uw_function = stokes.constitutive_model.Parameters.shear_viscosity_0
+    nodal_visc_calc.solve(_force_setup=True)
+
+    nodal_tau_inv2.uw_function = 2. * stokes.constitutive_model.Parameters.shear_viscosity_0 * stokes.Unknowns.Einv2
+    nodal_tau_inv2.solve(_force_setup=True)
+
+
+# %% [markdown]
+# ##### Create fig function to visualise mat
+
+# %%
+def plot_mat():
+
+    pv.global_theme.window_size = [750, 750]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    points = np.zeros((swarm.data.shape[0],3))
+    points[:,0] = swarm.data[:,0]
+    points[:,1] = swarm.data[:,1]
+    points[:,2] = 0.0
+
+    point_cloud = pv.PolyData(points)
+    
+
+    point_cloud.point_data["M"] = material.data.copy()
+
+
+
+
+    pl = pv.Plotter(notebook=True)
+
+    pl.add_mesh(pvmesh,'Black', 'wireframe')
+
+    # pl.add_points(point_cloud, color="Black",
+    #                   render_points_as_spheres=False,
+    #                   point_size=2.5, opacity=0.75)       
+
+
+
+    pl.add_mesh(point_cloud, cmap="coolwarm", edge_color="Black", show_edges=False, scalars="M",
+                        use_transparency=False, opacity=0.95)
+    
+
+
+
+    pl.show(cpos="xy")
+
+
+# %% [markdown]
+# #### Boundary conditions
+
+# %%
+# Freeslip left & right & top & bottom
+
+sol_vel = sympy.Matrix([0., 0.])
+# No slip left & right & free slip top & bottom
+stokes.add_dirichlet_bc( sol_vel, "Left",  [0] )  # left/right: components, function, markers
+stokes.add_dirichlet_bc( sol_vel, "Right",  [0] )
+stokes.add_dirichlet_bc( sol_vel, "Top",  [1] )  # top/bottom: components, function, markers 
+stokes.add_dirichlet_bc( sol_vel, "Bottom",  [1] )
+
+
+
+
+
+# %% [markdown]
+# #### Visualise swarm and passive tracers
+
+# %%
+# if render == True & uw.mpi.size==1:
+#     plot_mat()
+
+# %%
+visc_fn = material.createMask([viscBG, viscSphere])
+
+# %%
+stokes.constitutive_model.Parameters.shear_viscosity_0 = visc_fn
+
+# %% [markdown]
+# #### Set up density and viscosity of materials
+
+# %%
+density_fn = material.createMask([densityBG, densitySphere])
+
+# %%
+stokes.bodyforce = sympy.Matrix([0, -1. * density_fn])
+
+# %% [markdown]
+# ### set some petsc options
+
+# %%
+# Set solve options here (or remove default values
+# stokes.petsc_options["ksp_monitor"] = None
+
+if uw.mpi.size == 1:
+    stokes.petsc_options['pc_type'] = 'lu'
+
+stokes.tolerance = stokes_tol
+
+
+
+# %% [markdown]
+# #### Save mesh to h5/xdmf file
+# Function to put in solver loop
+
+# %%
+def saveData(step, outputPath, time):
+
+    ### add mesh vars to viewer to save as one h5/xdmf file. Has to be a PETSc object (?)
+    mesh.write_timestep("checkpoint", index=step, outputPath=outputPath,
+                        meshVars=[v, p, strain_rate_inv2, node_viscosity])
+
+    #### save the swarm and selected variables
+    swarm.write_timestep("checkpoint", "swarm", index=step, outputPath=outputPath)
+    
+
+    
+
+
+# %%
+def v_rms(mesh, v_solution): 
+    # v_soln must be a variable of mesh
+    v_rms = np.sqrt(uw.maths.Integral(mesh, v_solution.fn.dot(v_solution.fn)).evaluate())
+    return v_rms
+
+v_rms(mesh, v)
+
+# %%
+tSinker = np.zeros(nsteps)*np.nan
+ySinker = np.zeros(nsteps)*np.nan
+
+vrms    = np.zeros(nsteps)*np.nan
+
+
+step = 0
+time = 0.
+
+# %% [markdown]
+# ### Solver loop for multiple iterations
+
+# %%
+while step < nsteps:
+
+    ySinker[step] = tracer.data[:,1][0]
+
+    tSinker[step] = time
+    vrms[step]    = v_rms(mesh, v)
+
     if uw.mpi.rank == 0:
-        for result in results:
-            print(
-                f"Step {result.step}: u_y = {result.uy:.6g}, "
-                f"y: {result.y:.6g} → {result.y_after:.6g}"
-            )
-            if result.uy_reference is not None:
-                print(f"Initial u_y Fourier reference = {result.uy_reference:.6g}")
-        if args.output:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            rows = [asdict(result) for result in results]
-            with args.output.open("w", newline="", encoding="utf-8") as stream:
-                writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
-                writer.writeheader()
-                writer.writerows(rows)
+        print('\n\nstep = {0:6d}; time = {1:.3e}; v_rms = {2:.3e}; height = {3:.3e}\n\n'
+              .format(step,time,vrms[step],ySinker[step]))
 
-# %% tags=["active-py"]
-if __name__ == "__main__":
-    main()
+    ### solve stokes
+    stokes.solve()
+    ### estimate dt
+    dt = stokes.estimate_dt()
+
+    ### save loop (after solve so mesh vars are initialised)
+    if step % 5 == 0:
+        if uw.mpi.rank==0:
+            print(f'\n\nSave data: \n\n')
+        ### update fields first
+        updateFields(time = time)
+        ### save mesh variables
+        saveData(step=step, outputPath=outputPath, time = time)
+
+    ### advect the swarm
+    swarm.advection(stokes.u.sym, dt, corrector=False, evalf=True)
+
+    tracer.advection(stokes.u.sym, dt, corrector=False, evalf=True)
+
+
+    step+=1
+    time+=dt
+
+# %% [markdown]
+# #### Check the results against the benchmark 
+
+# %%
+stokesSink_vel = (2/9)*(((densitySphere-densityBG)*(sphereRadius**2)*1)/viscBG)
+stokesSink_vel
+
+# %%
+tracer_coord = tracer.data
+
+vel = uw.function.evaluate(v.sym[1], tracer_coord).flatten()[0]
+vel
+
+# %%
+if show_plot and uw.mpi.rank == 0:
+    print('Initial position: t = {0:.3f}, y = {1:.3f}'.format(tSinker[0], ySinker[0]))
+    print('Final position:   t = {0:.3f}, y = {1:.3f}'.format(tSinker[nsteps-1], ySinker[nsteps-1]))
+
+    # uw.utils.matplotlib_inline()
+    import matplotlib.pyplot as pyplot
+    fig = pyplot.figure()
+    fig.set_size_inches(12, 6)
+    ax = fig.add_subplot(1,1,1)
+    ax.plot(tSinker, ySinker, label='UW results')
+    ax.plot(tSinker, 0.6-(tSinker*stokesSink_vel), label='analytical solution', ls=':')
+    ax.legend()
+    ax.set_xlabel('Time')
+    ax.set_ylabel('Sinker position')
+
+# %%
+if show_plot and uw.mpi.size == 1:
+    plot_mat()
+
+# %%
+if not np.isclose(-1*vel, stokesSink_vel, atol=1e-2):
+    raise RuntimeError('Analytical and numerical solution not close')
+
+# %%
+
+# %%

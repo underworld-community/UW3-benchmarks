@@ -4,193 +4,287 @@
 #     text_representation:
 #       extension: .py
 #       format_name: light
+#       format_version: '1.5'
+#       jupytext_version: 1.14.7
 #   kernelspec:
 #     display_name: Python 3 (ipykernel)
 #     language: python
 #     name: python3
 # ---
 
-# # Rotating cosine hill
+# # The rotating cone problem
 #
-# Advect a cosine hill through solid-body rotation. Compare the transported
-# profile with the exact hill after a quarter turn.
+# Over a unit square a blob of heat is rotated one revolution subject to a Péclet number of 1e6.  
 #
-# See the [case README](../README.md) for the reference and validation scope.
+# The evolution of the heat is governed by the advection diffusion equation.  
+#
+# In Underworld this equation can be numerically approximated using the Semi-Lagrangian Crank-Nicholson methd (**SLCN**). Various numerical parameters can be investigated in the model below.
+#
+# This classical test problem is taken from J. Donea and A. Huerta, _Finite Element Methods for Flow Problems (2003)_ with an initial field (temperature in this case) given:
+#
+#     
+# $$
+# T(x,y,0) = 
+# \begin{array}{cc}
+#   \biggl\{ & 
+#     \begin{array}{cc}
+#       \frac{1}{4}(1+\cos(\pi X))(1+\cos(\pi Y)) & X^2 + Y^2 \leq 1, \\
+#       0 & X^2 + Y^2 \gt 1, \\
+#     \end{array}
+# \end{array}
+# $$
+#
+# where $$
+# (X, Y) = (\space (x-x_0) / \sigma ,\space (y-y_0) / \sigma)\space)
+# $$ 
+#
+# with $(x_0, y_0)$ as the center of the blob and the boundary condition is $T=0$ on all walls.
+#
+# The domain is a unit square $[-0.5,0.5]x[-0.5,0.5]y$. The advection field is of pure rotation with velocity as $V(x,y) = (-y,x)$.
+#
+# [UW2 version](https://github.com/underworldcode/underworld2/blob/master/docs/test/2DCosineHillAdvection.ipynb)
+#
 
-# ## Imports
-
-# +
-"""Transport an off-centre cosine hill in a rigidly rotating velocity field."""
-
-import argparse
-from pathlib import Path
-
+import sys
+import petsc4py
+petsc4py.init(sys.argv)
+from petsc4py import PETSc
+import underworld3 as uw
+from underworld3.systems import Stokes
 import numpy as np
-# -
+import sympy
+from mpi4py import MPI
+import os
+import math
 
-# ## Benchmark inputs
-#
-# Use a quarter turn to inspect the phase and shape of the cosine hill.
+if uw.mpi.size == 1:
+    import matplotlib.pyplot as plt
 
-# + tags=["active-ipynb"]
-# resolution = 24
-# turns = 0.25
-# max_dt = 0.08
-# degree = 2
-# -
-
-# ## Build the mesh and temperature field
-#
-# Mesh the square with triangles and define the prescribed rigid rotation.
 
 # +
-def create_fields(resolution, degree):
-    import sympy
-    import underworld3 as uw
+params = uw.Params(
+    uw_res     = 32,
+    uw_n_steps = 1,
+    uw_kappa   = 1.0,
+)
 
-    mesh = uw.meshing.UnstructuredSimplexBox(
-        minCoords=(-0.5, -0.5), maxCoords=(0.5, 0.5), cellSize=1 / resolution, regular=False, qdegree=3,
-    )
-    x, y = mesh.X
-    velocity = sympy.Matrix([[-y, x]])
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=degree)
-    return mesh, velocity, temperature
+res       = params.uw_res
+nsteps    = params.uw_n_steps
+kappa     = params.uw_kappa
+cell_size = 1.0 / res
+
+show_plot = False
+
+# default model parameters
+sigma = 0.2          # width of blob
+x_0   = (1./6, 1./6) # position of blob
 # -
 
-# + tags=["active-ipynb"]
-# mesh, velocity, temperature = create_fields(resolution, degree)
-# -
-
-# ## Set the initial hill and configure transport
-#
-# Prescribe zero wall temperature and retain the small diffusivity for the high-Péclet case.
+xmin, xmax = -0.5, 0.5
+ymin, ymax = -0.5, 0.5
 
 # +
-def hill(x, y, time=0.0):
-    """Exact rigid rotation of the initial hill in the zero-diffusivity limit."""
-    c, s = np.cos(time), np.sin(time)
-    xi, eta = (c * x + s * y - 1 / 6) / 0.2, (-s * x + c * y - 1 / 6) / 0.2
-    values = 0.25 * (1 + np.cos(np.pi * xi)) * (1 + np.cos(np.pi * eta))
-    return np.where(xi**2 + eta**2 <= 1, values, 0.0)
+outputPath = f'./output/adv_diff-rotatingCone-res={res}_kappa={kappa}/'
 
-
-def initialise_temperature(temperature):
-    temperature.data[:, 0] = hill(*temperature.coords.T)
-
-
-def configure_transport(mesh, temperature, velocity):
-    import underworld3 as uw
-
-    transport = uw.systems.AdvDiffusionSLCN(mesh, u_Field=temperature, V_fn=velocity, theta=0.5)
-    transport.constitutive_model = uw.constitutive_models.DiffusionModel
-    transport.constitutive_model.Parameters.diffusivity = 1.0e-6
-    for wall in ("Bottom", "Top", "Left", "Right"):
-        transport.add_dirichlet_bc(0.0, wall)
-    return transport
-# -
-
-# + tags=["active-ipynb"]
-# initialise_temperature(temperature)
-# transport = configure_transport(mesh, temperature, velocity)
-# -
-
-# ## Rotate the hill
-#
-# Integrate the prescribed angular motion through the requested fraction of a turn.
+if uw.mpi.rank == 0:
+    # checking if the directory
+    if not os.path.exists(outputPath):
+        os.makedirs(outputPath)
 
 # +
-def advance_temperature(transport, turns, max_dt):
-    time = 2 * np.pi * turns
-    nsteps = int(np.ceil(time / max_dt))
-    for _ in range(nsteps):
-        transport.solve(timestep=time / nsteps)
-    return time
+# mesh = uw.meshing.StructuredQuadBox(
+#     elementRes=(int(res), int(res)), minCoords=(xmin, ymin), maxCoords=(xmax, ymax)
+# )
 # -
 
-# + tags=["active-ipynb"]
-# time = advance_temperature(transport, turns, max_dt)
-# -
 
-# ## Compare with rigid rotation
-#
-# The independent reference rotates the initial shape without physical diffusion.
+mesh = uw.meshing.UnstructuredSimplexBox(
+    minCoords=(xmin, ymin), maxCoords=(xmax, ymax), cellSize=cell_size, regular=False )
 
-# +
-def compare_fields(temperature, time):
-    import underworld3 as uw
+# Create an mesh vars
+v = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
+T = uw.discretisation.MeshVariable("T", mesh, 1, degree=1)
 
-    grid = np.linspace(-0.495, 0.495, 100)
-    x, y = np.meshgrid(grid, grid)
-    points = np.column_stack((x.ravel(), y.ravel()))
-    numerical = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
-    reference = hill(*points.T, time=time)
-    return points, numerical, reference
-# -
+# #### Create the advDiff solver
 
-# + tags=["active-ipynb"]
-# points, numerical, reference = compare_fields(temperature, time)
-# print(f'Maximum temperature error: {np.max(np.abs(numerical - reference)):.6g}')
-# -
+adv_diff = uw.systems.AdvDiffusionSLCN(
+    mesh,
+    u_Field=T,
+    V_fn=v,
+)
 
-# ## Plot numerical and reference temperatures
-#
-# Use the same sampling grid and colour scale so shape and peak differences are visible.
+adv_diff.constitutive_model = uw.constitutive_models.DiffusionModel
+adv_diff.constitutive_model.Parameters.diffusivity = kappa
 
-# + tags=["active-ipynb"]
-# import matplotlib.pyplot as plt
-#
-# grid_size = np.unique(points[:, 0]).size
-# x, y = (axis.reshape(grid_size, grid_size) for axis in points.T)
-# fig, axes = plt.subplots(1, 2, layout="constrained")
-# levels = np.linspace(0, 1, 21)
-# for ax, values, title in zip(axes, (numerical, reference), ("Underworld3", "Rigid rotation")):
-#     field = ax.contourf(x, y, values.reshape(grid_size, grid_size),
-#                        levels=levels, cmap="cividis", extend="both")
-#     ax.set(xlabel="x", ylabel="y", aspect="equal", title=title)
-# fig.colorbar(field, ax=axes, label="Temperature")
-# plt.show()
-# -
+### fix temp of top and bottom walls
+adv_diff.add_dirichlet_bc(0., "Bottom")
+adv_diff.add_dirichlet_bc(0., "Top")
+adv_diff.add_dirichlet_bc(0., "Left")
+adv_diff.add_dirichlet_bc(0., "Right")
 
-# ## Command-line entry point
-#
-# The CLI and regression tests call the same stages used above.
 
-# +
-def solve(resolution=32, turns=1.0, max_dt=0.06, degree=2):
-    """Return sample positions, numerical temperature, and pure-rotation reference."""
-    mesh, velocity, temperature = create_fields(resolution, degree)
-    initialise_temperature(temperature)
-    transport = configure_transport(mesh, temperature, velocity)
-    time = advance_temperature(transport, turns, max_dt)
-    return compare_fields(temperature, time)
-# -
+maxY = mesh.X.coords[:, 1].max()
+minY = mesh.X.coords[:, 1].min()
 
-# +
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--resolution", type=int, default=32, help="Inverse of target mesh cell size")
-    parser.add_argument("--turns", type=float, default=1)
-    parser.add_argument("--max-dt", type=float, default=0.06)
-    parser.add_argument("--degree", type=int, choices=(1, 2), default=2, help="Temperature interpolation degree")
-    parser.add_argument("--output", type=Path, default=Path("rotating-cone.csv"))
-    args = parser.parse_args()
-    if args.resolution < 4 or not all(np.isfinite((args.turns, args.max_dt))) or min(args.turns, args.max_dt) <= 0:
-        parser.error("Use resolution >= 4 and finite, positive turns and max-dt.")
+# initialise fields
+v.data[:,0] = -1*v.coords[:,1]
+v.data[:,1] =  1*v.coords[:,0]
 
-    import underworld3 as uw
+fn_X = (mesh.X[0]-x_0[0])/sigma
+fn_Y = (mesh.X[1]-x_0[1])/sigma
 
-    points, numerical, reference = solve(args.resolution, args.turns, args.max_dt, args.degree)
-    if uw.mpi.rank == 0:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        np.savetxt(
-            args.output, np.column_stack((points, numerical, reference)), delimiter=",",
-            header="x,y,temperature_underworld3,temperature_rigid_rotation", comments="",
+fn_inside = ( sympy.Pow(fn_X,2.) + sympy.Pow(fn_Y,2.) ) <= 1.
+fn_hill   = 0.25 * ( 1.+sympy.cos(np.pi*fn_X) ) * ( 1.+sympy.cos(np.pi*fn_Y) )
+
+
+### opposite order to UW branching conditions
+fn_ic = sympy.Piecewise( (fn_hill, fn_inside),
+                         (0., True ) )
+
+T.array[...] = uw.function.evaluate(fn_ic, T.coords, mesh.N)
+T_old = np.copy(T.data[:,0])
+
+print(T.data.min(), T.data.max())
+
+
+# %%
+def plot_fig():
+    if uw.mpi.size == 1:
+
+        import pyvista as pv
+
+        pv.global_theme.window_size = [750, 250]
+        pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+        # pvmesh.point_data["S"]  = uw.function.evaluate(s_soln.fn, meshbox.data)
+
+        vsol = v.data.copy()
+        pvmesh["T"] = T.data.copy()
+
+        arrow_loc = np.zeros((v.coords.shape[0], 3))
+        arrow_loc[:, 0:2] = v.coords[...]
+
+        arrow_length = np.zeros((v.coords.shape[0], 3))
+        arrow_length[:, 0:2] = vsol[...]
+
+        pl = pv.Plotter()
+
+        pl.add_mesh(pvmesh, "Black", "wireframe")
+
+        # pvmesh.point_data["rho"] = uw.function.evaluate(density, mesh.data)
+
+        pl.add_mesh(
+            pvmesh,
+            cmap="coolwarm",
+            edge_color="Black",
+            show_edges=True,
+            scalars="T",
+            use_transparency=False,
+            opacity=0.95,
         )
-        l2_error = np.linalg.norm(numerical - reference) / np.linalg.norm(reference)
-        print(f"Turns: {args.turns:g}; relative L2 error against pure rotation: {l2_error:.4g}")
-# -
 
-# + tags=["active-py"]
-if __name__ == "__main__":
-    main()
-# -
+        # pl.add_mesh(pvmesh, cmap="coolwarm", edge_color="Black", show_edges=True, scalars="S",
+        #               use_transparency=False, opacity=0.5)
+
+        # pl.add_mesh(
+        #     point_cloud,
+        #     cmap="coolwarm",
+        #     edge_color="Black",
+        #     show_edges=False,
+        #     scalars="M",
+        #     use_transparency=False,
+        #     opacity=0.95,
+        # )
+
+        pl.add_arrows(arrow_loc, arrow_length, mag=0.1, opacity=0.5)
+        # pl.add_arrows(arrow_loc2, arrow_length2, mag=1.0e-1)
+
+        # pl.add_points(pdata)
+
+        pl.show(cpos="xy")
+
+        # return vsol
+
+
+if show_plot:
+    plot_fig()
+
+# ##### Vertical profile across the centre of the box
+
+step = 0
+time = 0.0
+
+while step < nsteps:
+    ### print some stuff
+    if uw.mpi.rank == 0:
+        print(f"Step: {str(step).rjust(3)}, time: {time:6.5f}")
+
+    
+    dt0 = adv_diff.estimate_dt()
+    
+    dt1 = kappa / mesh.get_min_radius() ** 2
+    
+    print(dt0, dt1)
+    
+    dt = adv_diff.estimate_dt()
+    
+    ### diffuse through underworld
+    adv_diff.solve(timestep=dt)
+
+    step += 1
+    time += dt
+
+if show_plot:
+    plot_fig()
+
+T_new = np.copy(T.data[:,0])
+
+# %%
+if show_plot and uw.mpi.size == 1:
+
+    import pyvista as pv
+
+    pv.global_theme.window_size = [750, 250]
+    pvmesh = uw.visualisation.mesh_to_pv_mesh(mesh)
+
+    # pvmesh.point_data["S"]  = uw.function.evaluate(s_soln.fn, meshbox.data)
+
+    vsol = v.data.copy()
+    pvmesh["T_new"] = T_new
+    pvmesh["T_old"] = T_old
+    pvmesh["dT"] = T_old - T_new
+
+    arrow_loc = np.zeros((v.coords.shape[0], 3))
+    arrow_loc[:, 0:2] = v.coords[...]
+
+    arrow_length = np.zeros((v.coords.shape[0], 3))
+    arrow_length[:, 0:2] = vsol[...]
+
+    pl = pv.Plotter()
+
+    pl.add_mesh(pvmesh, "Black", "wireframe")
+
+
+    pl.add_mesh(
+        pvmesh,
+        cmap="coolwarm",
+        edge_color="Black",
+        show_edges=True,
+        scalars="dT",
+        use_transparency=False,
+        opacity=0.95,
+    )
+    
+    
+
+
+    # )
+
+    pl.add_arrows(arrow_loc, arrow_length, mag=0.0001, opacity=0.5)
+
+
+    pl.show(cpos="xy")
+
+    # return vsol
+
+
