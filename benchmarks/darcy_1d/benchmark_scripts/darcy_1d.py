@@ -45,9 +45,10 @@ elif (case_dir / "benchmarks" / "darcy_1d").is_dir():
     case_dir = case_dir / "benchmarks" / "darcy_1d"
 figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
 
-# %% tags=["active-py"]
+# %%
+running_as_script = __name__ == "__main__" and "__file__" in globals()
 csv_path = None
-if __name__ == "__main__":
+if running_as_script:
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
 
@@ -248,8 +249,8 @@ if uw.mpi.rank == 0 and figure_path is not None:
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     plot_profile(profile, figure_path, interface=params.uw_interface)
 
-# %% tags=["active-py"]
-if uw.mpi.rank == 0 and csv_path is not None:
+# %%
+if running_as_script and uw.mpi.rank == 0 and csv_path is not None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(
         csv_path, profile, delimiter=",", comments="",
