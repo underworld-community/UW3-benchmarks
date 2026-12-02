@@ -27,7 +27,7 @@ From the repository root in the supported Underworld3 environment:
 
 ```bash
 python benchmarks/solcx/benchmark_scripts/solcx_model.py --inputs benchmarks/solcx/model-inputs/solcx.toml
-python -m pytest -q benchmarks/solcx/tests
+python -m pytest -q benchmarks/solcx/tests/serial
 ```
 
 Edit `model-inputs/solcx.toml` to set the refinement sequence. Use even
@@ -62,7 +62,7 @@ errors for solver and platform variation. Larger runs document convergence.
 Run the MPI check from the repository root in the active Underworld3 environment:
 
 ```bash
-python -m pytest -q tests/parallel/mpi_checks.py -k solcx
+python -m pytest -q benchmarks/solcx/tests/parallel/solcx_mpi_checks.py
 ```
 
 The check launches the CLI with one and two MPI ranks at 8 and 16 cells per

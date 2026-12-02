@@ -12,7 +12,7 @@ From the repository root in the supported Underworld3 environment:
 
 ```sh
 python benchmarks/darcy-1d/benchmark_scripts/darcy_1d.py --inputs benchmarks/darcy-1d/model-inputs/darcy.toml
-python -m pytest -q benchmarks/darcy-1d/tests
+python -m pytest -q benchmarks/darcy-1d/tests/serial
 ```
 
 Edit `model-inputs/darcy.toml` to set the mesh type, resolution, and gravity.
@@ -32,7 +32,7 @@ under `output/`. The original plotter accepts that file as before.
 ## Two-rank verification
 
 ```bash
-python -m pytest -q tests/parallel/mpi_checks.py -k darcy
+python -m pytest -q benchmarks/darcy-1d/tests/parallel/darcy_mpi_checks.py
 ```
 
 From the repository root, this checks the coordinate-based variant on the

@@ -3,7 +3,7 @@ from runpy import run_path
 
 import numpy as np
 
-MODEL = Path(__file__).resolve().parents[1] / "benchmark_scripts" / "darcy_1d.py"
+MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "darcy_1d.py"
 solve = run_path(str(MODEL))["solve"]
 
 

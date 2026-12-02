@@ -3,7 +3,7 @@
 from pathlib import Path
 from runpy import run_path
 
-MODEL = Path(__file__).resolve().parents[1] / "benchmark_scripts" / "solcx_model.py"
+MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "solcx_model.py"
 solve = run_path(str(MODEL))["solve"]
 
 
