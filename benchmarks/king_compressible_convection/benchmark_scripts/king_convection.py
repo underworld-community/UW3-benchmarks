@@ -19,7 +19,7 @@
 # See the [case README](../README.md) for the reference and validation scope.
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Imports
 
 # %%
 """King compressible-convection case with the TALA or EBA approximation."""
@@ -32,6 +32,51 @@ import sympy
 import underworld3 as uw
 
 
+
+RAYLEIGH, DISSIPATION, SURFACE_TEMPERATURE = 1e4, 0.5, 0.091
+
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Choose TALA or EBA. The settings below run the small conductive reference,
+# while a nonzero perturbation drives convection.
+
+# %% tags=["active-ipynb"]
+# formulation = 'tala'  # Use 'eba' for the alternate formulation.
+# resolution = 6
+# steps = 2
+# perturbation = 0.0
+
+# %% [markdown]
+# ## Mesh and solution fields
+#
+# The unit square carries independent velocity, pressure, and temperature fields.
+
+# %%
+def build_fields(resolution):
+    """Build the mesh and the three coupled fields."""
+    mesh = uw.meshing.UnstructuredSimplexBox(
+        minCoords=(0.0, 0.0), maxCoords=(1.0, 1.0),
+        cellSize=1 / resolution, qdegree=3,
+    )
+    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
+    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+    return mesh, velocity, pressure, temperature
+
+# %% tags=["active-ipynb"]
+# mesh, velocity, pressure, temperature = build_fields(resolution)
+# mesh
+
+# %% [markdown]
+# ## Momentum, mass balance, and free-slip walls
+#
+# The TALA uses an exponential reference density and a compressible
+# trace correction. The EBA uses constant reference density.
+# In both variants, subtract the conductive-state buoyancy from the
+# body force because it can be absorbed into the hydrostatic pressure.
+
+# %%
 class AnelasticViscosity(uw.constitutive_models.ViscousFlowModel):
     """Newtonian stress with the three-dimensional trace correction."""
 
@@ -44,17 +89,10 @@ class AnelasticViscosity(uw.constitutive_models.ViscousFlowModel):
         )
 
 
-def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
-    """Return time, top and bottom Nusselt numbers, and RMS velocity."""
-    rayleigh, dissipation, surface_temp = 1e4, 0.5, 0.091
-    mesh = uw.meshing.UnstructuredSimplexBox(
-        minCoords=(0.0, 0.0), maxCoords=(1.0, 1.0),
-        cellSize=1 / resolution, qdegree=3,
-    )
+def configure_stokes(mesh, velocity, pressure, temperature, formulation):
+    """Configure momentum, continuity, and slip constraints."""
     y = mesh.X[1]
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+    rayleigh, dissipation, surface_temp = RAYLEIGH, DISSIPATION, SURFACE_TEMPERATURE
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     if formulation == "tala":
         density = sympy.exp(dissipation * (1 - y))
@@ -80,7 +118,25 @@ def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
     stokes.tolerance = 1e-8
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
+    return stokes, density, adiabatic_temperature
 
+# %% tags=["active-ipynb"]
+# stokes, density, adiabatic_temperature = configure_stokes(
+#     mesh, velocity, pressure, temperature, formulation,
+# )
+# stokes.bodyforce, density
+
+# %% [markdown]
+# ## Heat transport and initial temperature
+#
+# Add viscous and adiabatic heating, impose the top and bottom temperatures,
+# then perturb the conductive profile if requested.
+
+# %%
+def configure_transport(mesh, velocity, temperature, stokes, density, adiabatic_temperature):
+    """Configure semi-Lagrangian temperature transport and its source terms."""
+    y = mesh.X[1]
+    rayleigh, dissipation = RAYLEIGH, DISSIPATION
     transport = uw.systems.AdvDiffusionSLCN(
         mesh, u_Field=temperature, V_fn=velocity, order=1, theta=0.5,
     )
@@ -100,16 +156,50 @@ def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
     )
     transport.add_dirichlet_bc(0.0, "Top")
     transport.add_dirichlet_bc(1.0, "Bottom")
+    return transport, gradient
 
+
+def initialize_temperature(temperature, perturbation):
+    """Set the conductive temperature profile and optional perturbation."""
     x_nodes, y_nodes = temperature.coords.T
     initial = np.clip(
         1 - y_nodes + perturbation * np.cos(np.pi * x_nodes) * np.sin(np.pi * y_nodes), 0, 1
     )
     temperature.array[...] = initial.reshape(-1, 1, 1)
+
+# %% tags=["active-ipynb"]
+# transport, gradient = configure_transport(
+#     mesh, velocity, temperature, stokes, density, adiabatic_temperature,
+# )
+# initialize_temperature(temperature, perturbation)
+# transport.f
+
+# %% [markdown]
+# ## Diagnostic integrals
+#
+# The vertical temperature gradient gives the wall heat flux. Integrating
+# squared speed over the unit square gives the squared RMS speed.
+
+# %%
+def configure_diagnostics(mesh, velocity, gradient):
+    """Construct the two boundary heat fluxes and the velocity integral."""
     top_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Top")
     bottom_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Bottom")
     speed_squared = uw.maths.Integral(mesh, velocity.sym.dot(velocity.sym))
+    return top_flux, bottom_flux, speed_squared
 
+# %% tags=["active-ipynb"]
+# top_flux, bottom_flux, speed_squared = configure_diagnostics(mesh, velocity, gradient)
+
+# %% [markdown]
+# ## Advance the coupled equations
+#
+# At each step solve Stokes, set the timestep, advance temperature, and
+# record the heat fluxes and RMS velocity.
+
+# %%
+def timestep(stokes, transport, resolution, steps, top_flux, bottom_flux, speed_squared):
+    """Advance the coupled model and collect diagnostic history."""
     elapsed = 0.0
     results = []
     for _ in range(steps):
@@ -123,23 +213,39 @@ def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
         ))
     return np.array(results)
 
-# %% [markdown]
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # %% tags=["active-ipynb"]
-# formulation = 'tala'  # Use 'eba' for the alternate formulation.
-# resolution = 6
-# steps = 2
-# perturbation = 0.0
-
-# %% [markdown]
-# ## Run and inspect the benchmark
-
-# %% tags=["active-ipynb"]
-# history = solve(formulation, resolution=resolution, steps=steps, perturbation=perturbation)
+# history = timestep(stokes, transport, resolution, steps, top_flux, bottom_flux, speed_squared)
 # history
+
+# %% [markdown]
+# ## Plot top and bottom heat fluxes
+
+# %% tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# fig, ax = plt.subplots()
+# ax.plot(history[:, 0], history[:, 1], label="Top")
+# ax.plot(history[:, 0], history[:, 2], "--", label="Bottom")
+# ax.set(xlabel="Nondimensional time", ylabel="Nusselt number")
+# ax.legend(frameon=False)
+# plt.show()
+
+# %% [markdown]
+# ## Compose the same stages for the CLI and tests
+
+# %%
+def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
+    """Return time, top and bottom Nusselt numbers, and RMS velocity."""
+    mesh, velocity, pressure, temperature = build_fields(resolution)
+    stokes, density, adiabatic_temperature = configure_stokes(
+        mesh, velocity, pressure, temperature, formulation,
+    )
+    transport, gradient = configure_transport(
+        mesh, velocity, temperature, stokes, density, adiabatic_temperature,
+    )
+    initialize_temperature(temperature, perturbation)
+    diagnostics = configure_diagnostics(mesh, velocity, gradient)
+    return timestep(stokes, transport, resolution, steps, *diagnostics)
 
 # %% [markdown]
 # ## Command-line entry point

@@ -19,7 +19,7 @@
 # See the [case README](../README.md) for the reference and validation scope.
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Imports and material constants
 
 # %%
 """Run a legacy ISMIP-HOM B port or its flat Newtonian verification case."""
@@ -49,31 +49,44 @@ GLEN_N = 3
 ICE_VISCOSITY_BOUNDS = (1.0e10, 1.0e15)  # Pa s
 
 
+# %% [markdown]
+# ## Benchmark inputs and scales
+#
+# The notebook starts with the flat Newtonian verification problem. Switch
+# to `experiment-b` and a fitted mesh to try the nonlinear wavy-bed port.
+
+# %% tags=["active-ipynb"]
+# variant = 'flat-newtonian'
+# wavelength_km = 5
+# resolution = (8, 8)
+# mesh_mode = 'rectangular'
+# sample_count = 5
+
+# %%
+def model_scales(wavelength_km: int):
+    """Return the dimensional length, velocity, stress, and viscosity scales."""
+    wavelength_m = wavelength_km * 1e3
+    velocity_scale_si = VELOCITY_SCALE_M_PER_YEAR / SECONDS_PER_YEAR
+    force_scale = ICE_DENSITY * GRAVITY
+    stress_scale = force_scale * wavelength_m
+    viscosity_scale = stress_scale * wavelength_m / velocity_scale_si
+    return wavelength_m, velocity_scale_si, stress_scale, viscosity_scale
+
+# %% tags=["active-ipynb"]
+# flat = variant == 'flat-newtonian'
+# wavelength_m, velocity_scale_si, stress_scale, viscosity_scale = model_scales(wavelength_km)
+
+# %% [markdown]
+# ## Bed geometry, mesh, and solution fields
+#
+# The wavy-bed mesh can be rectangular, clustered near the interface, or
+# fitted. The flat verification always uses the rectangular mesh.
+
+# %%
 def bed_height(x_normalized, flat: bool) -> np.ndarray:
     """Return bed height in metres for x divided by the wavelength."""
     amplitude = 0.0 if flat else BED_AMPLITUDE_M
     return MEAN_BED_M + amplitude * np.sin(2 * np.pi * x_normalized)
-
-
-def flat_reference(y):
-    """Analytical horizontal velocity in m/s and shear stress in Pa."""
-    ice_thickness = HEIGHT_M - MEAN_BED_M
-    downslope_gravity = GRAVITY * np.sin(np.deg2rad(SLOPE_DEG))
-    rock_force = ROCK_DENSITY * downslope_gravity
-    ice_force = ICE_DENSITY * downslope_gravity
-
-    def rock_velocity(level):
-        return (
-            rock_force * (MEAN_BED_M * level - level**2 / 2)
-            + ice_force * ice_thickness * level
-        ) / ROCK_VISCOSITY
-
-    z = y - MEAN_BED_M
-    ice_velocity = rock_velocity(MEAN_BED_M) + ice_force * (
-        ice_thickness * z - z**2 / 2
-    ) / NEWTONIAN_ICE_VISCOSITY
-    basal_stress = ice_force * ice_thickness
-    return rock_velocity(y), ice_velocity, basal_stress
 
 
 def _deform(mesh, wavelength_m: float, mode: str) -> None:
@@ -96,17 +109,8 @@ def _deform(mesh, wavelength_m: float, mode: str) -> None:
     mesh.deform(coords)
 
 
-def solve(
-    variant: str, wavelength_km: int, resolution: tuple[int, int], mesh_mode: str,
-    sample_count: int = 101,
-) -> dict:
-    flat = variant == "flat-newtonian"
-    wavelength_m = wavelength_km * 1e3
-    velocity_scale_si = VELOCITY_SCALE_M_PER_YEAR / SECONDS_PER_YEAR
-    force_scale = ICE_DENSITY * GRAVITY
-    stress_scale = force_scale * wavelength_m
-    viscosity_scale = stress_scale * wavelength_m / velocity_scale_si
-
+def build_fields(wavelength_m, resolution, mesh_mode, *, flat):
+    """Build the selected mesh and the velocity and pressure fields."""
     mesh = uw.meshing.StructuredQuadBox(
         minCoords=(0.0, 0.0), maxCoords=(1.0, HEIGHT_M / wavelength_m),
         elementRes=resolution, qdegree=3,
@@ -115,6 +119,44 @@ def solve(
         _deform(mesh, wavelength_m, mesh_mode)
     velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+    return mesh, velocity, pressure
+
+# %% tags=["active-ipynb"]
+# mesh, velocity, pressure = build_fields(wavelength_m, resolution, mesh_mode, flat=flat)
+# mesh
+
+# %% [markdown]
+# ## Rock and ice rheology, forcing, and boundary conditions
+#
+# The wavy-bed port assigns density and viscosity through a material swarm
+# and uses a bounded Glen viscosity. For the flat reference, use two Newtonian
+# layers and prescribe the exact developed velocity on the sides.
+
+# %%
+def flat_reference(y):
+    """Analytical horizontal velocity in m/s and shear stress in Pa."""
+    ice_thickness = HEIGHT_M - MEAN_BED_M
+    downslope_gravity = GRAVITY * np.sin(np.deg2rad(SLOPE_DEG))
+    rock_force = ROCK_DENSITY * downslope_gravity
+    ice_force = ICE_DENSITY * downslope_gravity
+
+    def rock_velocity(level):
+        return (
+            rock_force * (MEAN_BED_M * level - level**2 / 2)
+            + ice_force * ice_thickness * level
+        ) / ROCK_VISCOSITY
+
+    z = y - MEAN_BED_M
+    ice_velocity = rock_velocity(MEAN_BED_M) + ice_force * (
+        ice_thickness * z - z**2 / 2
+    ) / NEWTONIAN_ICE_VISCOSITY
+    basal_stress = ice_force * ice_thickness
+    return rock_velocity(y), ice_velocity, basal_stress
+
+
+def configure_stokes(mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale, *, flat):
+    """Configure the Stokes equations and keep both swarm objects available."""
+    swarm = material = None
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
     stokes.add_dirichlet_bc((0.0, 0.0), "Bottom")
@@ -158,6 +200,24 @@ def solve(
     stokes.tolerance = 1.0e-6
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
+    return stokes, viscosity, swarm, material
+
+# %% tags=["active-ipynb"]
+# stokes, viscosity, swarm, material = configure_stokes(
+#     mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale,
+#     flat=flat,
+# )
+# stokes.bodyforce
+
+# %% [markdown]
+# ## Solve the Stokes system
+#
+# A constant-viscosity solve initializes the nonlinear case. On the
+# structured mesh, ramp from Newtonian viscosity to the full Glen law.
+
+# %%
+def solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, *, flat):
+    """Run the selected linear or nonlinear Stokes calculation."""
     constitutive = stokes.constitutive_model.Parameters
     if not flat:
         constitutive.shear_viscosity_0 = 1.0
@@ -181,6 +241,18 @@ def solve(
     if reason <= 0:
         raise RuntimeError(f"ISMIP-HOM B Stokes solve did not converge (SNES reason {reason}).")
 
+# %% tags=["active-ipynb"]
+# solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, flat=flat)
+
+# %% [markdown]
+# ## Surface velocity and basal shear stress
+#
+# Sample near the surface and just above the bed. The flat case includes
+# independent developed-flow reference values.
+
+# %%
+def sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, *, flat):
+    """Sample dimensional surface speed and Cartesian basal shear."""
     x = np.linspace(0.05, 0.95, sample_count)
     offset_m = 1.0e-3
     top_coords = np.column_stack([x, np.full_like(x, (HEIGHT_M - offset_m) / wavelength_m)])
@@ -200,22 +272,46 @@ def solve(
         result["basal_reference_pa"] = np.full_like(x, reference_stress)
     return result
 
-# %% [markdown]
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # %% tags=["active-ipynb"]
-# wavelength_km = 5
-# resolution = (8, 8)
-# sample_count = 5
-
-# %% [markdown]
-# ## Run and inspect the benchmark
-
-# %% tags=["active-ipynb"]
-# profiles = solve('flat-newtonian', wavelength_km, resolution, 'rectangular', sample_count=sample_count)
+# profiles = sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, flat=flat)
 # profiles
+
+# %% [markdown]
+# ## Compare the two profiles
+
+# %% tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# fig, axes = plt.subplots(2, 1, sharex=True, layout="constrained")
+# for axis, field, reference, label in (
+#     (axes[0], "surface_velocity_m_per_year", "surface_reference_m_per_year", "Surface speed (m/year)"),
+#     (axes[1], "basal_shear_pa", "basal_reference_pa", "Basal shear stress (Pa)"),
+# ):
+#     axis.plot(profiles["x_fraction"], profiles[field], label="Underworld3")
+#     if reference in profiles:
+#         axis.plot(profiles["x_fraction"], profiles[reference], "--", label="Analytical")
+#     axis.set_ylabel(label)
+# axes[0].legend(frameon=False)
+# axes[1].set_xlabel("Distance / wavelength")
+# plt.show()
+
+# %% [markdown]
+# ## Compose the same stages for the CLI and tests
+
+# %%
+def solve(
+    variant: str, wavelength_km: int, resolution: tuple[int, int], mesh_mode: str,
+    sample_count: int = 101,
+) -> dict:
+    flat = variant == "flat-newtonian"
+    wavelength_m, velocity_scale_si, stress_scale, viscosity_scale = model_scales(wavelength_km)
+    mesh, velocity, pressure = build_fields(wavelength_m, resolution, mesh_mode, flat=flat)
+    stokes, viscosity, swarm, material = configure_stokes(
+        mesh, velocity, pressure, wavelength_m, velocity_scale_si, viscosity_scale,
+        flat=flat,
+    )
+    solve_stokes(stokes, viscosity, material, viscosity_scale, mesh_mode, flat=flat)
+    return sample_profiles(stokes, velocity, wavelength_m, stress_scale, sample_count, flat=flat)
 
 # %% [markdown]
 # ## Command-line entry point

@@ -20,19 +20,21 @@
 
 # ## Notebook location
 #
-# Run from the script directory or the repository root.
+# Run from the script directory, case directory, or repository root.
 
 # + tags=["active-ipynb"]
 # from pathlib import Path
 #
 # notebook_path = Path.cwd() / 'solcx_model.py'
 # if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmark_scripts/solcx_model.py'
+# if not notebook_path.is_file():
 #     notebook_path = Path.cwd() / 'benchmarks/solcx/benchmark_scripts/solcx_model.py'
 # notebook_path = notebook_path.resolve(strict=True)
 # __file__ = str(notebook_path)
 # -
 
-# ## Model and numerical setup
+# ## Imports and diagnostic values
 
 # +
 """SolCx: free-slip Stokes flow with a sharp viscosity jump."""
@@ -57,10 +59,25 @@ class SolCxErrors:
     cell_size: float
     velocity_relative_l2: float
     pressure_relative_l2: float
+# -
 
+# ## Benchmark inputs
+#
+# Use even resolutions to align the mesh with the interface. Change the
+# number of cells or try the iterative solver used by the parallel run.
 
-def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
-    """Solve on an interface-aligned mesh and return global error norms."""
+# + tags=["active-ipynb"]
+# resolutions = (8, 16)
+# iterative = False
+# -
+
+# ## Mesh, velocity, and pressure
+#
+# The mesh is a unit square. Velocity is Q2 and pressure is continuous Q1.
+
+# +
+def build_fields(resolution: int):
+    """Build the structured mesh and the velocity and pressure fields."""
     if resolution < 4 or resolution % 2:
         raise ValueError("Use an even resolution of at least 4 to align the mesh with x=0.5.")
 
@@ -72,8 +89,24 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
     )
     velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    exact = uw.analytic.SolCx(mesh, eta_A=1.0, eta_B=1.0e6, x_c=0.5, n=1)
+    return mesh, velocity, pressure
+# -
 
+# + tags=["active-ipynb"]
+# fields = [build_fields(resolution) for resolution in resolutions]
+# mesh, velocity, pressure = fields[0]
+# mesh
+# -
+
+# ## Viscosity, buoyancy, and free-slip walls
+#
+# SolCx prescribes a sharp viscosity jump at $x=0.5$ and a sinusoidal
+# vertical body force. The analytical solution gives the free-slip conditions.
+
+# +
+def configure_stokes(mesh, velocity, pressure, *, iterative: bool = False):
+    """Set the SolCx forcing, constitutive law, boundary conditions, and solver."""
+    exact = uw.analytic.SolCx(mesh, eta_A=1.0, eta_B=1.0e6, x_c=0.5, n=1)
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
     stokes.constitutive_model.Parameters.shear_viscosity_0 = exact.fn_viscosity
@@ -93,11 +126,38 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
         stokes.petsc_options["ksp_atol"] = 1e-14
         stokes.petsc_options["fieldsplit_pressure_ksp_rtol"] = 1e-11
         stokes.petsc_options["fieldsplit_velocity_ksp_rtol"] = 1e-11
+    return stokes, exact
+# -
+
+# + tags=["active-ipynb"]
+# systems = [configure_stokes(*case_fields, iterative=iterative) for case_fields in fields]
+# stokes, exact = systems[0]
+# exact.fn_viscosity, stokes.bodyforce
+# -
+
+# ## Solve the Stokes equations
+
+# +
+def solve_stokes(stokes) -> None:
+    """Solve and check the PETSc convergence reason."""
     stokes.solve()
     reason = stokes.snes.getConvergedReason()
     if reason <= 0:
         raise RuntimeError(f"SolCx Stokes solve did not converge (PETSc SNES reason {reason}).")
+# -
 
+# + tags=["active-ipynb"]
+# for system, _ in systems:
+#     solve_stokes(system)
+# -
+
+# ## Check the analytical solution
+#
+# Compare velocity and mean-adjusted pressure over the entire domain.
+
+# +
+def measure_errors(resolution: int, mesh, velocity, pressure, exact) -> SolCxErrors:
+    """Compute the global relative velocity and pressure errors."""
     # Pressure is defined up to a constant. Remove each field's domain mean
     # before integrating its error. The unit square has area one.
     numerical_pressure = pressure.sym[0]
@@ -116,18 +176,11 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
     )
 # -
 
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # + tags=["active-ipynb"]
-# resolutions = (8, 16)
-# -
-
-# ## Run and inspect the benchmark
-
-# + tags=["active-ipynb"]
-# errors = [solve(resolution) for resolution in resolutions]
+# errors = [
+#     measure_errors(resolution, *case_fields, solution)
+#     for resolution, case_fields, (_, solution) in zip(resolutions, fields, systems)
+# ]
 # errors
 # -
 
@@ -140,6 +193,17 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
 # plot_errors = run_path(str(CASE / 'postprocessing' / 'solcx_plot.py'))['plot_errors']
 # plot_errors([asdict(error) for error in errors], figure)
 # display(Image(filename=str(figure)))
+# -
+
+# The CLI and tests use the same steps as the notebook.
+
+# +
+def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
+    """Solve on an interface-aligned mesh and return global error norms."""
+    mesh, velocity, pressure = build_fields(resolution)
+    stokes, exact = configure_stokes(mesh, velocity, pressure, iterative=iterative)
+    solve_stokes(stokes)
+    return measure_errors(resolution, mesh, velocity, pressure, exact)
 # -
 
 # ## Command-line entry point

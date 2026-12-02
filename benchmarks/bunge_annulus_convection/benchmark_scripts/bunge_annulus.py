@@ -17,7 +17,7 @@
 #
 # See the [case README](../README.md) for the reference and validation scope.
 
-# ## Model and numerical setup
+# ## Imports and dimensional scales
 
 # +
 """Run the repository's Bunge-inspired mantle-convection annulus."""
@@ -51,8 +51,26 @@ VARIANTS = {
     3: (5.8e22, 5.8e22),
     4: (7.0e21, 30 * 7.0e21),
 }
+# -
 
+# ## Benchmark inputs
+#
+# Choose the mantle viscosity variant and outer-wall condition. Both examples use coarse meshes for a short run.
 
+# + tags=["active-ipynb"]
+# conduction_cell_size = 0.2
+# convection_cell_size = 0.25
+# variant = 3
+# boundary = "no-slip"
+# steps = 1
+# checkpoint_dir = None
+# -
+
+# ## Build the annulus and fields
+#
+# Use the same geometry for both runs, including the stationary viscosity interface.
+
+# +
 def make_mesh(cell_size):
     """Create the annulus with the original embedded mantle interface."""
     return uw.meshing.AnnulusInternalBoundary(
@@ -65,34 +83,23 @@ def make_mesh(cell_size):
     )
 
 
-def set_thermal_boundaries(solver):
-    solver.add_dirichlet_bc(BASE_TEMP, "Lower")
-    solver.add_dirichlet_bc(SURFACE_TEMP, "Upper")
-
-
-def conduction_error(cell_size=0.2):
-    """Return maximum radial temperature error (K) in the stationary limit."""
+def create_fields(cell_size):
     mesh = make_mesh(cell_size)
-    temperature = uw.discretisation.MeshVariable("T_conduction", mesh, 1, degree=3)
-    solver = uw.systems.Poisson(mesh, u_Field=temperature)
-    solver.constitutive_model = uw.constitutive_models.DiffusionModel
-    solver.constitutive_model.Parameters.diffusivity = DIFFUSIVITY
-    set_thermal_boundaries(solver)
-    solver.tolerance = 1.0e-8
-    solver.solve()
-    require_convergence(solver, "Conducting annulus")
+    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
+    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+    return mesh, velocity, pressure, temperature
+# -
 
-    # Sample away from the faceted wall so the comparison isolates the
-    # temperature field, rather than extrapolation just outside the mesh.
-    radii = np.linspace(INNER_RADIUS / LENGTH + 0.05, OUTER_RADIUS / LENGTH - 0.05, 31)
-    angles = np.arange(8) * (np.pi / 4)
-    r, theta = np.meshgrid(radii, angles)
-    points = np.column_stack(((r * np.cos(theta)).ravel(), (r * np.sin(theta)).ravel()))
-    known = SURFACE_TEMP + np.log((OUTER_RADIUS / LENGTH) / r.ravel()) / np.log(OUTER_RADIUS / INNER_RADIUS)
-    numerical = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
-    return float(TEMPERATURE * np.max(np.abs(numerical - known)))
+# + tags=["active-ipynb"]
+# mesh, velocity, pressure, temperature = create_fields(convection_cell_size)
+# -
 
+# ## Set the initial temperature
+#
+# Initialise the linear radial temperature profile with its angular perturbations.
 
+# +
 def initial_temperature(points):
     radius = np.linalg.norm(points, axis=1)
     theta = np.arctan2(points[:, 1], points[:, 0])
@@ -104,6 +111,24 @@ def initial_temperature(points):
         + 25.0 * np.cos(0.456 * theta + np.pi / 6)
     )
     return kelvin / TEMPERATURE
+
+
+def initialise_temperature(temperature):
+    temperature.data[:, 0] = initial_temperature(temperature.coords)
+# -
+
+# + tags=["active-ipynb"]
+# initialise_temperature(temperature)
+# -
+
+# ## Set up Stokes and heat transport
+#
+# Select the mantle viscosity, apply radial buoyancy, and fix the wall temperatures.
+
+# +
+def set_thermal_boundaries(solver):
+    solver.add_dirichlet_bc(BASE_TEMP, "Lower")
+    solver.add_dirichlet_bc(SURFACE_TEMP, "Upper")
 
 
 def require_convergence(solver, name):
@@ -125,14 +150,7 @@ def mantle_viscosity(mesh, variant):
     return (upper * material.sym[0] + lower * material.sym[1]) / VISCOSITY, swarm, material
 
 
-def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoint_dir=None):
-    """Return a row of global diagnostics after each solved step."""
-    mesh = make_mesh(cell_size)
-    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
-    temperature.data[:, 0] = initial_temperature(temperature.coords)
-
+def configure_solvers(mesh, velocity, pressure, temperature, variant, boundary, cell_size):
     viscosity, swarm, material = mantle_viscosity(mesh, variant)
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
@@ -161,7 +179,23 @@ def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoin
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
         transport.petsc_options["pc_type"] = "lu"
+    return stokes, transport, swarm, material
+# -
 
+# + tags=["active-ipynb"]
+# stokes, transport, swarm, material = configure_solvers(
+#     mesh, velocity, pressure, temperature, variant, boundary, convection_cell_size,
+# )
+# -
+
+# ## Prepare area and wall diagnostics
+#
+# The top Nusselt number normalises the mean outer temperature gradient by that of a conducting annulus.
+
+# +
+def prepare_diagnostics(mesh, velocity, temperature):
+    x, y = mesh.X
+    normal = mesh.X / sympy.sqrt(x**2 + y**2)
     area = float(uw.maths.Integral(mesh, sympy.S.One).evaluate())
     vrms_squared = uw.maths.Integral(mesh, velocity.sym.dot(velocity.sym))
     mean_temperature = uw.maths.Integral(mesh, temperature.sym[0])
@@ -172,11 +206,47 @@ def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoin
     upper_length = float(uw.maths.BdIntegral(mesh, sympy.S.One, "Upper").evaluate())
     conducting_gradient = -1.0 / ((OUTER_RADIUS / LENGTH) * np.log(OUTER_RADIUS / INNER_RADIUS))
 
-    if checkpoint_dir is not None:
-        if uw.mpi.rank == 0:
-            checkpoint_dir.mkdir(parents=True, exist_ok=True)
-        uw.mpi.comm.Barrier()
+    def measure(step, elapsed):
+        return {
+            "step": step,
+            "time_myr": elapsed * TIME / (SECONDS_PER_YEAR * 1.0e6),
+            "rms_velocity_cm_per_year": np.sqrt(float(vrms_squared.evaluate()) / area),
+            "mean_temperature_kelvin": float(mean_temperature.evaluate()) * TEMPERATURE / area,
+            "upper_nusselt": float(upper_gradient.evaluate()) / (upper_length * conducting_gradient),
+        }
 
+    return measure
+# -
+
+# + tags=["active-ipynb"]
+# measure = prepare_diagnostics(mesh, velocity, temperature)
+# -
+
+# ## Advance the convection model
+#
+# Solve Stokes before each transport step and record the measured state in physical units.
+
+# +
+def prepare_checkpoints(mesh, fields, swarm, material, checkpoint_dir):
+    if checkpoint_dir is None:
+        return None
+    if uw.mpi.rank == 0:
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    uw.mpi.comm.Barrier()
+
+    def save(step):
+        mesh.write_timestep(
+            "annulus", index=step, meshVars=fields, outputPath=str(checkpoint_dir),
+        )
+        if swarm is not None:
+            swarm.write_timestep(
+                "annulus", "material", step, swarmVars=[material], outputPath=str(checkpoint_dir),
+            )
+
+    return save
+
+
+def advance_convection(stokes, transport, measure, steps, save=None):
     rows = []
     elapsed = 0.0
     for step in range(1, steps + 1):
@@ -189,45 +259,110 @@ def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoin
         require_convergence(transport, "Annulus temperature solve")
         elapsed += dt
 
-        rows.append({
-            "step": step,
-            "time_myr": elapsed * TIME / (SECONDS_PER_YEAR * 1.0e6),
-            "rms_velocity_cm_per_year": np.sqrt(float(vrms_squared.evaluate()) / area),
-            "mean_temperature_kelvin": float(mean_temperature.evaluate()) * TEMPERATURE / area,
-            "upper_nusselt": float(upper_gradient.evaluate()) / (upper_length * conducting_gradient),
-        })
-        if checkpoint_dir is not None and (step % 5 == 0 or step == steps):
-            mesh.write_timestep(
-                "annulus", index=step, meshVars=[velocity, pressure, temperature],
-                outputPath=str(checkpoint_dir),
-            )
-            if swarm is not None:
-                swarm.write_timestep(
-                    "annulus", "material", step, swarmVars=[material], outputPath=str(checkpoint_dir),
-                )
+        rows.append(measure(step, elapsed))
+        if save is not None and (step % 5 == 0 or step == steps):
+            save(step)
     return rows
 # -
 
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # + tags=["active-ipynb"]
-# conduction_cell_size = 0.2
-# convection_cell_size = 0.25
-# steps = 1
-# -
-
-# ## Run and inspect the benchmark
-
-# + tags=["active-ipynb"]
-# max_conduction_error = conduction_error(cell_size=conduction_cell_size)
-# history = simulate(cell_size=convection_cell_size, steps=steps)
-# print(f'Maximum conduction temperature error: {max_conduction_error:.4g} K')
+# save = prepare_checkpoints(mesh, [velocity, pressure, temperature], swarm, material, checkpoint_dir)
+# history = advance_convection(stokes, transport, measure, steps, save)
 # history[-1]
 # -
 
+# ## Set up the stationary conduction reference
+#
+# Suppress flow and solve a separate annulus with the same thermal boundary conditions.
+
+# +
+def configure_conduction(mesh):
+    temperature = uw.discretisation.MeshVariable("T_conduction", mesh, 1, degree=3)
+    solver = uw.systems.Poisson(mesh, u_Field=temperature)
+    solver.constitutive_model = uw.constitutive_models.DiffusionModel
+    solver.constitutive_model.Parameters.diffusivity = DIFFUSIVITY
+    set_thermal_boundaries(solver)
+    solver.tolerance = 1.0e-8
+    return temperature, solver
+# -
+
+# + tags=["active-ipynb"]
+# conduction_mesh = make_mesh(conduction_cell_size)
+# conduction_temperature, conduction_solver = configure_conduction(conduction_mesh)
+# -
+
+# ## Solve the conducting annulus
+#
+# Solve for a stationary temperature field with no internal heat source.
+
+# + tags=["active-ipynb"]
+# conduction_solver.solve()
+# require_convergence(conduction_solver, "Conducting annulus")
+# -
+
+# ## Compare with logarithmic conduction
+#
+# Sample away from the faceted walls and convert the maximum temperature difference to kelvin.
+
+# +
+def compare_conduction(temperature):
+    # Sample away from the faceted wall so the comparison isolates the
+    # temperature field, rather than extrapolation just outside the mesh.
+    radii = np.linspace(INNER_RADIUS / LENGTH + 0.05, OUTER_RADIUS / LENGTH - 0.05, 31)
+    angles = np.arange(8) * (np.pi / 4)
+    r, theta = np.meshgrid(radii, angles)
+    points = np.column_stack(((r * np.cos(theta)).ravel(), (r * np.sin(theta)).ravel()))
+    known = SURFACE_TEMP + np.log((OUTER_RADIUS / LENGTH) / r.ravel()) / np.log(OUTER_RADIUS / INNER_RADIUS)
+    numerical = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
+    return float(TEMPERATURE * np.max(np.abs(numerical - known)))
+# -
+
+# + tags=["active-ipynb"]
+# max_conduction_error = compare_conduction(conduction_temperature)
+# print(f'Maximum conduction temperature error: {max_conduction_error:.4g} K')
+# -
+
+# ## Plot the outer-wall heat flux
+#
+# The conductive reference has unit Nusselt number.
+
+# + tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# fig, ax = plt.subplots()
+# ax.plot([row["time_myr"] for row in history], [row["upper_nusselt"] for row in history],
+#         "o-", label="Upper wall")
+# ax.axhline(1, color="black", linestyle=":", label="Conduction")
+# ax.set(xlabel="Time (Myr)", ylabel="Nusselt number")
+# ax.legend()
+# plt.show()
+# -
+
 # ## Command-line entry point
+#
+# The CLI and regression tests call the same stages used above.
+
+# +
+def conduction_error(cell_size=0.2):
+    """Return maximum radial temperature error (K) in the stationary limit."""
+    mesh = make_mesh(cell_size)
+    temperature, solver = configure_conduction(mesh)
+    solver.solve()
+    require_convergence(solver, "Conducting annulus")
+    return compare_conduction(temperature)
+
+
+def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoint_dir=None):
+    """Return a row of global diagnostics after each solved step."""
+    mesh, velocity, pressure, temperature = create_fields(cell_size)
+    initialise_temperature(temperature)
+    stokes, transport, swarm, material = configure_solvers(
+        mesh, velocity, pressure, temperature, variant, boundary, cell_size,
+    )
+    measure = prepare_diagnostics(mesh, velocity, temperature)
+    save = prepare_checkpoints(mesh, [velocity, pressure, temperature], swarm, material, checkpoint_dir)
+    return advance_convection(stokes, transport, measure, steps, save)
+# -
 
 # +
 def main():

@@ -36,7 +36,7 @@
 # sys.path.insert(0, str(notebook_path.parent))
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Imports and case parameters
 
 # %%
 """Measure initial vertical center velocity of a dense square block."""
@@ -82,8 +82,19 @@ class SinkingBlockResult:
     relative_error: float
 
 
-def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
-    """Solve one initial Stokes system and compare with the Fourier reference."""
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Choose the legacy particle-based block or the ASPECT-aligned coordinate mask.
+# Both variants use the same viscosity in the block and the surrounding fluid.
+
+# %% tags=["active-ipynb"]
+# variant = 'aspect'
+# resolution = 8
+
+# %%
+def prepare_case(variant: str, resolution: int | None = None):
+    """Resolve the variant, resolution, and nondimensional block dimensions."""
     case = CASES[variant]
     if resolution is None:
         resolution = case.default_resolution
@@ -92,6 +103,20 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
 
     center_x, center_y = np.asarray(case.center_m) / case.box_size_m
     half_width = case.block_size_m / (2.0 * case.box_size_m)
+    return case, resolution, (center_x, center_y), half_width
+
+# %% tags=["active-ipynb"]
+# case, resolution, block_center, half_width = prepare_case(variant, resolution)
+# case
+
+# %% [markdown]
+# ## Mesh, velocity, and pressure
+#
+# Scale the box to a unit square. Resolve velocity with Q3 and pressure with Q2.
+
+# %%
+def build_fields(resolution: int):
+    """Build the structured mesh, Stokes fields, and constant-viscosity solver."""
     mesh = uw.meshing.StructuredQuadBox(
         minCoords=(0.0, 0.0),
         maxCoords=(1.0, 1.0),
@@ -103,7 +128,23 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
     stokes.constitutive_model.Parameters.shear_viscosity_0 = 1.0
+    return mesh, velocity, pressure, stokes
 
+# %% tags=["active-ipynb"]
+# mesh, velocity, pressure, stokes = build_fields(resolution)
+# mesh
+
+# %% [markdown]
+# ## Mark the dense block
+#
+# The legacy variant marks particles in the block. The ASPECT variant uses
+# coordinate bounds instead, with the block edges aligned to cell edges.
+
+# %%
+def mark_block(mesh, variant: str, block_center, half_width):
+    """Return the block fraction and the optional material swarm."""
+    center_x, center_y = block_center
+    swarm = material = None
     if variant == "legacy":
         swarm = uw.swarm.Swarm(mesh=mesh)
         material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
@@ -119,6 +160,21 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
             & (y >= center_y - half_width) & (y <= center_y + half_width)
         )
         block_fraction = sympy.Piecewise((1, inside), (0, True))
+    return block_fraction, swarm, material
+
+# %% tags=["active-ipynb"]
+# block_fraction, swarm, material = mark_block(mesh, variant, block_center, half_width)
+# block_fraction
+
+# %% [markdown]
+# ## Form the Stokes equations and solve
+#
+# The block and surrounding fluid share a Newtonian viscosity. Gravity acts
+# downward and the velocity normal to each wall is zero.
+
+# %%
+def configure_stokes(stokes, case, block_fraction) -> None:
+    """Configure buoyancy and free-slip walls."""
 
     # Density is relative to the block contrast, so the dimensional velocity
     # scale is delta_rho * gravity * box_size**2 / viscosity.
@@ -131,11 +187,32 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
     stokes.tolerance = 1.0e-5
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
+
+
+def solve_stokes(stokes) -> None:
+    """Solve the initial Stokes system and check PETSc convergence."""
     stokes.solve()
     reason = stokes.snes.getConvergedReason()
     if reason <= 0:
         raise RuntimeError(f"Sinking-block solve did not converge (PETSc SNES reason {reason}).")
 
+# %% tags=["active-ipynb"]
+# configure_stokes(stokes, case, block_fraction)
+# stokes.bodyforce
+
+# %% tags=["active-ipynb"]
+# solve_stokes(stokes)
+
+# %% [markdown]
+# ## Compare the center velocity with the Fourier solution
+#
+# Convert the initial vertical velocity at the block center back to metres
+# per second before comparing it with the independent reference.
+
+# %%
+def measure_center_speed(variant, resolution, case, block_center, velocity) -> SinkingBlockResult:
+    """Measure center velocity and return its physical reference and relative error."""
+    center_x, center_y = block_center
     sample_point = np.array([[center_x, center_y]])
     speed_scale = case.density_contrast * case.gravity * case.box_size_m**2 / VISCOSITY
     vertical = uw.function.global_evaluate(velocity.sym[1], sample_point)
@@ -149,21 +226,34 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
         abs(numerical - reference) / abs(reference),
     )
 
-# %% [markdown]
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # %% tags=["active-ipynb"]
-# variant = 'aspect'
-# resolution = 8
-
-# %% [markdown]
-# ## Run and inspect the benchmark
-
-# %% tags=["active-ipynb"]
-# result = solve(variant, resolution)
+# result = measure_center_speed(variant, resolution, case, block_center, velocity)
 # result
+
+# %% [markdown]
+# ## Plot the center-velocity comparison
+
+# %% tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# fig, ax = plt.subplots()
+# ax.bar(["Underworld3", "Fourier reference"],
+#        [result.center_velocity_m_s, result.reference_velocity_m_s])
+# ax.set_ylabel("Signed vertical velocity (m/s)")
+# plt.show()
+
+# %% [markdown]
+# ## Compose the same stages for the CLI and tests
+
+# %%
+def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
+    """Solve one initial Stokes system and compare with the Fourier reference."""
+    case, resolution, block_center, half_width = prepare_case(variant, resolution)
+    mesh, velocity, pressure, stokes = build_fields(resolution)
+    block_fraction, swarm, material = mark_block(mesh, variant, block_center, half_width)
+    configure_stokes(stokes, case, block_fraction)
+    solve_stokes(stokes)
+    return measure_center_speed(variant, resolution, case, block_center, velocity)
 
 # %% [markdown]
 # ## Command-line entry point

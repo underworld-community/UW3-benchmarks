@@ -19,7 +19,7 @@
 # See the [case README](../README.md) for the reference and validation scope.
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Imports
 
 # %%
 """Blankenbach case 1a: isoviscous thermal convection at Rayleigh number 10,000."""
@@ -31,9 +31,24 @@ import numpy as np
 import sympy
 import underworld3 as uw
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# The default notebook checks the conductive limit. Set a nonzero perturbation to start convection.
 
-def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
-    """Return a time series of Nusselt numbers and RMS velocity."""
+# %% tags=["active-ipynb"]
+# resolution = 6
+# steps = 2
+# perturbation = 0.0
+# steady_tolerance = None
+
+# %% [markdown]
+# ## Build the mesh and fields
+#
+# Create a triangular unit square and fields for velocity, pressure and temperature.
+
+# %%
+def create_fields(resolution):
     mesh = uw.meshing.UnstructuredSimplexBox(
         minCoords=(0.0, 0.0), maxCoords=(1.0, 1.0),
         cellSize=1 / resolution, qdegree=3,
@@ -41,6 +56,18 @@ def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
     velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
     temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+    return mesh, velocity, pressure, temperature
+
+# %% tags=["active-ipynb"]
+# mesh, velocity, pressure, temperature = create_fields(resolution)
+
+# %% [markdown]
+# ## Set up the coupled solvers
+#
+# The Stokes body force uses the temperature anomaly. Its velocity advects heat in the transport solve.
+
+# %%
+def configure_solvers(mesh, velocity, pressure, temperature):
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
     stokes.constitutive_model.Parameters.viscosity = 1.0
@@ -63,15 +90,55 @@ def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
     transport.constitutive_model.Parameters.diffusivity = 1.0
     transport.add_dirichlet_bc(0.0, "Top")
     transport.add_dirichlet_bc(1.0, "Bottom")
+    return stokes, transport
 
+# %% tags=["active-ipynb"]
+# stokes, transport = configure_solvers(mesh, velocity, pressure, temperature)
+
+# %% [markdown]
+# ## Set the initial temperature
+#
+# Start from the linear conducting profile and add a perturbation that vanishes on the horizontal walls.
+
+# %%
+def initialise_temperature(temperature, perturbation):
     x, y = temperature.coords.T
     initial = np.clip(1 - y + perturbation * np.cos(np.pi * x) * np.sin(np.pi * y), 0, 1)
     temperature.array[...] = initial.reshape(-1, 1, 1)
+
+# %% tags=["active-ipynb"]
+# initialise_temperature(temperature, perturbation)
+
+# %% [markdown]
+# ## Prepare boundary heat flux and velocity diagnostics
+#
+# Integrate the vertical temperature gradient on both horizontal walls and the squared speed over the unit square.
+
+# %%
+def prepare_diagnostics(mesh, velocity, temperature):
     gradient = temperature.gradient()
     top_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Top")
     bottom_flux = uw.maths.BdIntegral(mesh, -gradient[1], "Bottom")
     velocity_squared = uw.maths.Integral(mesh, velocity.sym.dot(velocity.sym))
 
+    def measure(elapsed):
+        return (
+            elapsed, float(top_flux.evaluate()), float(bottom_flux.evaluate()),
+            float(np.sqrt(velocity_squared.evaluate())),
+        )
+
+    return measure
+
+# %% tags=["active-ipynb"]
+# measure = prepare_diagnostics(mesh, velocity, temperature)
+
+# %% [markdown]
+# ## Advance the convection model
+#
+# Solve Stokes, choose a timestep, then solve heat transport. Record the metrics after each step.
+
+# %%
+def advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance):
     elapsed = 0.0
     results = []
     for _ in range(steps):
@@ -79,8 +146,7 @@ def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
         dt = float(min(0.5 * stokes.estimate_dt(), 0.25 / resolution**2))
         transport.solve(timestep=dt, zero_init_guess=False)
         elapsed += dt
-        results.append((elapsed, float(top_flux.evaluate()), float(bottom_flux.evaluate()),
-                        float(np.sqrt(velocity_squared.evaluate()))))
+        results.append(measure(elapsed))
         if steady_tolerance is not None and len(results) > 3:
             current = np.array(results[-1][1:])
             previous = np.array(results[-2][1:])
@@ -89,25 +155,45 @@ def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
                 break
     return np.array(results)
 
+# %% tags=["active-ipynb"]
+# history = advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance)
+
 # %% [markdown]
-# ## Benchmark inputs
+# ## Inspect the conducting reference
 #
-# Edit these values and rerun the following cells to try another configuration.
+# Pure conduction gives unit Nusselt number at both walls and zero flow.
 
 # %% tags=["active-ipynb"]
-# resolution = 6
-# steps = 2
-# perturbation = 0.0
+# print("Time, top Nusselt, bottom Nusselt, RMS speed:")
+# print(history[-1])
 
 # %% [markdown]
-# ## Run and inspect the benchmark
+# ## Plot the two wall heat fluxes
 
 # %% tags=["active-ipynb"]
-# history = solve(resolution, steps=steps, perturbation=perturbation)
-# history
+# import matplotlib.pyplot as plt
+#
+# fig, ax = plt.subplots()
+# ax.plot(history[:, 0], history[:, 1], "o-", label="Top")
+# ax.plot(history[:, 0], history[:, 2], "s--", label="Bottom")
+# ax.axhline(1, color="black", linestyle=":", label="Conduction")
+# ax.set(xlabel="Time", ylabel="Nusselt number")
+# ax.legend()
+# plt.show()
 
 # %% [markdown]
 # ## Command-line entry point
+#
+# The CLI and regression tests call the same stages used above.
+
+# %%
+def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
+    """Return a time series of Nusselt numbers and RMS velocity."""
+    mesh, velocity, pressure, temperature = create_fields(resolution)
+    stokes, transport = configure_solvers(mesh, velocity, pressure, temperature)
+    initialise_temperature(temperature, perturbation)
+    measure = prepare_diagnostics(mesh, velocity, temperature)
+    return advance_convection(stokes, transport, measure, resolution, steps, steady_tolerance)
 
 # %%
 def main():

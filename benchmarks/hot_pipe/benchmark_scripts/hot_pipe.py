@@ -17,7 +17,7 @@
 #
 # See the [case README](../README.md) for the reference and validation scope.
 
-# ## Model and numerical setup
+# ## Imports
 
 # +
 """Advect and diffuse a hot band in a square with fixed wall temperatures."""
@@ -26,8 +26,45 @@ import argparse
 from pathlib import Path
 
 import numpy as np
+# -
 
+# ## Benchmark inputs
+#
+# This example moves the temperature peak visibly upward.
 
+# + tags=["active-ipynb"]
+# resolution = 24
+# velocity = 1.0
+# diffusivity = 0.05
+# final_time = 0.12
+# max_dt = 0.015
+# -
+
+# ## Build the mesh and fields
+#
+# The velocity is degree one and temperature is degree three.
+
+# +
+def create_fields(resolution):
+    import underworld3 as uw
+
+    mesh = uw.meshing.StructuredQuadBox(
+        elementRes=(resolution, resolution), minCoords=(0, 0), maxCoords=(1, 1), qdegree=3,
+    )
+    v = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
+    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+    return mesh, v, temperature
+# -
+
+# + tags=["active-ipynb"]
+# mesh, velocity_field, temperature = create_fields(resolution)
+# -
+
+# ## Set the initial band and configure transport
+#
+# The walls stay at 0.5. The transformed sine series gives the independent temperature reference.
+
+# +
 def reference_temperature(y, time, velocity, diffusivity):
     """Return the finite-interval advection-diffusion solution on 0 <= y <= 1."""
     y = np.atleast_1d(y)
@@ -47,27 +84,49 @@ def reference_temperature(y, time, velocity, diffusivity):
     return 0.5 + np.exp(a * y - diffusivity * a**2 * time) * (np.sin(np.outer(y, k)) @ weights)
 
 
-def solve(resolution=32, velocity=1 / 64, diffusivity=1.0, time=0.02, max_dt=0.001):
-    """Return y and both final profiles along the vertical centreline."""
-    import underworld3 as uw
-
-    mesh = uw.meshing.StructuredQuadBox(
-        elementRes=(resolution, resolution), minCoords=(0, 0), maxCoords=(1, 1), qdegree=3,
-    )
-    v = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
-    temperature = uw.discretisation.MeshVariable("T", mesh, 1, degree=3)
+def initialise_fields(v, temperature, velocity, diffusivity):
     v.data[:] = (0.0, velocity)
     temperature.data[:, 0] = reference_temperature(temperature.coords[:, 1], 0, velocity, diffusivity)
+
+
+def configure_transport(mesh, v, temperature, diffusivity):
+    import underworld3 as uw
 
     transport = uw.systems.AdvDiffusionSLCN(mesh, u_Field=temperature, V_fn=v, theta=0.5)
     transport.constitutive_model = uw.constitutive_models.DiffusionModel
     transport.constitutive_model.Parameters.diffusivity = diffusivity
     transport.add_dirichlet_bc(0.5, "Bottom")
     transport.add_dirichlet_bc(0.5, "Top")
+    return transport
+# -
 
+# + tags=["active-ipynb"]
+# initialise_fields(velocity_field, temperature, velocity, diffusivity)
+# transport = configure_transport(mesh, velocity_field, temperature, diffusivity)
+# -
+
+# ## Advance the temperature
+#
+# Choose equal steps no larger than the requested maximum.
+
+# +
+def advance_temperature(transport, time, max_dt):
     nsteps = int(np.ceil(time / max_dt))
     for _ in range(nsteps):
         transport.solve(timestep=time / nsteps)
+# -
+
+# + tags=["active-ipynb"]
+# advance_temperature(transport, final_time, max_dt)
+# -
+
+# ## Compare the centreline with the analytical solution
+#
+# Measure both profiles at the same interior points.
+
+# +
+def compare_profile(temperature, time, velocity, diffusivity):
+    import underworld3 as uw
 
     y = np.linspace(0.005, 0.995, 199)
     points = np.column_stack((np.full_like(y, 0.5), y))
@@ -76,27 +135,40 @@ def solve(resolution=32, velocity=1 / 64, diffusivity=1.0, time=0.02, max_dt=0.0
     return y, numerical, exact
 # -
 
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # + tags=["active-ipynb"]
-# resolution = 24
-# velocity = 1.0
-# diffusivity = 0.05
-# final_time = 0.12
-# max_dt = 0.015
-# -
-
-# ## Run and inspect the benchmark
-
-# + tags=["active-ipynb"]
-# y, numerical, reference = solve(resolution, velocity, diffusivity, final_time, max_dt)
+# y, numerical, reference = compare_profile(temperature, final_time, velocity, diffusivity)
 # print(f'Maximum temperature error: {np.max(np.abs(numerical - reference)):.6g}')
 # print(f'Numerical peak location: {y[np.argmax(numerical)]:.6g}')
 # -
 
+# ## Plot the temperature profiles
+#
+# Both lines share the same centreline coordinates.
+
+# + tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# fig, ax = plt.subplots()
+# ax.plot(y, numerical, label="Underworld3")
+# ax.plot(y, reference, "--", label="Analytical")
+# ax.set(xlabel="Vertical position", ylabel="Temperature")
+# ax.legend()
+# plt.show()
+# -
+
 # ## Command-line entry point
+#
+# The CLI and regression tests call the same stages used above.
+
+# +
+def solve(resolution=32, velocity=1 / 64, diffusivity=1.0, time=0.02, max_dt=0.001):
+    """Return y and both final profiles along the vertical centreline."""
+    mesh, v, temperature = create_fields(resolution)
+    initialise_fields(v, temperature, velocity, diffusivity)
+    transport = configure_transport(mesh, v, temperature, diffusivity)
+    advance_temperature(transport, time, max_dt)
+    return compare_profile(temperature, time, velocity, diffusivity)
+# -
 
 # +
 def main():

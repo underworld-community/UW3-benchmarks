@@ -19,7 +19,7 @@
 # See the [case README](../README.md) for the reference and validation scope.
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Scaling and benchmark inputs
 
 # %%
 """A dense slab necks as it sinks into a less viscous mantle."""
@@ -38,12 +38,144 @@ HEIGHT_KM = HEIGHT_M / 1_000
 WIDTH_KM = 1_000.0
 REFERENCE_SPEED = 1e-11
 REFERENCE_VISCOSITY = 1e22
+MANTLE_VISCOSITY = 1e21 / REFERENCE_VISCOSITY
 TIME_SCALE_S = HEIGHT_M / REFERENCE_SPEED
 STRESS_SCALE = REFERENCE_VISCOSITY / TIME_SCALE_S
 GRAVITY = 9.81
 TRACER_COUNT = 20
 
+# %% tags=["active-ipynb"]
+# # The short linear run is convenient for inspecting the setup.
+# cell_size_km = 20
+# steps = 1
+# nonlinear = False
 
+# %% [markdown]
+# ## Create the mesh and variables
+#
+# Use the 1,000 km by 660 km box from the reference setup. The computational
+# coordinates are scaled by the box height.
+
+# %%
+def make_slab_mesh(cell_size_km):
+    mesh = uw.meshing.StructuredQuadBox(
+        elementRes=(int(WIDTH_KM / cell_size_km), int(HEIGHT_KM / cell_size_km)),
+        minCoords=(0, 0),
+        maxCoords=(WIDTH_KM / HEIGHT_KM, 1),
+    )
+    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
+    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+    return mesh, velocity, pressure
+
+# %% tags=["active-ipynb"]
+# mesh, velocity, pressure = make_slab_mesh(cell_size_km)
+
+# %% [markdown]
+# ## Set up Stokes flow and boundary conditions
+#
+# The sidewalls are no-slip. The top and bottom are impermeable and free-slip.
+
+# %%
+def make_slab_solver(mesh, velocity, pressure):
+    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
+    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+    stokes.add_dirichlet_bc((0.0, 0.0), "Left")
+    stokes.add_dirichlet_bc((0.0, 0.0), "Right")
+    stokes.add_dirichlet_bc((None, 0.0), "Top")
+    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
+    stokes.tolerance = 1e-5
+    if uw.mpi.size == 1:
+        stokes.petsc_options["pc_type"] = "lu"
+    return stokes
+
+# %% tags=["active-ipynb"]
+# stokes = make_slab_solver(mesh, velocity, pressure)
+
+# %% [markdown]
+# ## Assign materials and seed the edge tracers
+#
+# The material swarm marks the dense lid and slab. Separate passive tracer
+# lines start on the two sides of the 80 km slab.
+
+# %%
+def make_slab_materials(mesh):
+    swarm = uw.swarm.Swarm(mesh)
+    material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
+    swarm.populate(fill_param=2)
+    x, y = np.asarray(swarm.coords).T * HEIGHT_KM
+    slab = (y >= 580) | ((y >= 330) & (x >= 460) & (x <= 540))
+    with swarm.access(material):
+        material.data[:, 0] = slab.astype(int)
+    return swarm, material
+
+
+def make_edge_tracers(mesh):
+    tracer_y = np.linspace(580, 330, TRACER_COUNT) / HEIGHT_KM
+    left_swarm, right_swarm = uw.swarm.Swarm(mesh), uw.swarm.Swarm(mesh)
+    for tracers, edge_x in ((left_swarm, 460), (right_swarm, 540)):
+        tracer_x = np.full_like(tracer_y, edge_x / HEIGHT_KM)
+        tracers.add_particles_with_coordinates(np.column_stack([tracer_x, tracer_y]))
+    return left_swarm, right_swarm
+
+# %% tags=["active-ipynb"]
+# swarm, material = make_slab_materials(mesh)
+# left_swarm, right_swarm = make_edge_tracers(mesh)
+
+# %% [markdown]
+# ## Apply buoyancy and solve the initial linear system
+#
+# The density contrast drives sinking. A constant slab viscosity initializes
+# the flow before selecting the rheology for the timestep loop.
+
+# %%
+def initialize_slab(stokes, material):
+    density_force = GRAVITY * HEIGHT_M / STRESS_SCALE
+    force = material.createMask([3150 * density_force, 3300 * density_force])
+    stokes.bodyforce = sympy.Matrix([0, -force])
+    params = stokes.constitutive_model.Parameters
+    initial_viscosity = material.createMask([MANTLE_VISCOSITY, 1e24 / REFERENCE_VISCOSITY])
+    params.shear_viscosity_0 = initial_viscosity
+    stokes.saddle_preconditioner = 1 / initial_viscosity
+    stokes.solve(zero_init_guess=True)
+    if not stokes.has_solution:
+        raise RuntimeError("Stokes initialization did not converge")
+
+# %% tags=["active-ipynb"]
+# initialize_slab(stokes, material)
+
+# %% [markdown]
+# ## Choose the evolved slab rheology
+#
+# The nonlinear variant uses the original power-law exponent of 4 and
+# viscosity bounds of 10²¹ and 10²⁵ Pa s.
+
+# %%
+def set_slab_rheology(stokes, material, nonlinear):
+    params = stokes.constitutive_model.Parameters
+    if nonlinear:
+        # The n=4 power law and viscosity bounds from the original model.
+        prefactor = 4.75e11 / (STRESS_SCALE * TIME_SCALE_S**0.25)
+        power_law = prefactor * stokes.Unknowns.Einv2**(-0.75)
+        slab_viscosity = sympy.Max(
+            sympy.Min(power_law, 1e25 / REFERENCE_VISCOSITY), MANTLE_VISCOSITY
+        )
+    else:
+        slab_viscosity = 2e23 / REFERENCE_VISCOSITY
+    viscosity = material.createMask([MANTLE_VISCOSITY, slab_viscosity])
+    params.shear_viscosity_0 = viscosity
+    stokes.saddle_preconditioner = 1 / viscosity
+
+# %% tags=["active-ipynb"]
+# set_slab_rheology(stokes, material, nonlinear)
+
+# %% [markdown]
+# ## Measure neck width and advance the solution
+#
+# Record the gap between the innermost tracers before and after advection.
+# Each step solves Stokes flow and moves the swarms by half the estimated
+# timestep.
+
+# %%
 def tracer_statistics(swarm):
     """Find the neck diagnostic and centroid with all ranks contributing."""
     coords = np.asarray(swarm.coords)
@@ -57,64 +189,7 @@ def tracer_statistics(swarm):
     return min_x, max_x, mean, count
 
 
-def run_slab(cell_size_km=20, steps=1, *, nonlinear=False):
-    """Run from the original initial condition and yield per-step diagnostics."""
-    mesh = uw.meshing.StructuredQuadBox(
-        elementRes=(int(WIDTH_KM / cell_size_km), int(HEIGHT_KM / cell_size_km)),
-        minCoords=(0, 0),
-        maxCoords=(WIDTH_KM / HEIGHT_KM, 1),
-    )
-    velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
-    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
-    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
-    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
-    stokes.add_dirichlet_bc((0.0, 0.0), "Left")
-    stokes.add_dirichlet_bc((0.0, 0.0), "Right")
-    stokes.add_dirichlet_bc((None, 0.0), "Top")
-    stokes.add_dirichlet_bc((None, 0.0), "Bottom")
-    stokes.tolerance = 1e-5
-    if uw.mpi.size == 1:
-        stokes.petsc_options["pc_type"] = "lu"
-
-    swarm = uw.swarm.Swarm(mesh)
-    material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
-    swarm.populate(fill_param=2)
-    x, y = np.asarray(swarm.coords).T * HEIGHT_KM
-    slab = (y >= 580) | ((y >= 330) & (x >= 460) & (x <= 540))
-    with swarm.access(material):
-        material.data[:, 0] = slab.astype(int)
-
-    tracer_y = np.linspace(580, 330, TRACER_COUNT) / HEIGHT_KM
-    left_swarm, right_swarm = uw.swarm.Swarm(mesh), uw.swarm.Swarm(mesh)
-    for tracers, edge_x in ((left_swarm, 460), (right_swarm, 540)):
-        tracer_x = np.full_like(tracer_y, edge_x / HEIGHT_KM)
-        tracers.add_particles_with_coordinates(np.column_stack([tracer_x, tracer_y]))
-
-    density_force = GRAVITY * HEIGHT_M / STRESS_SCALE
-    force = material.createMask([3150 * density_force, 3300 * density_force])
-    stokes.bodyforce = sympy.Matrix([0, -force])
-    params = stokes.constitutive_model.Parameters
-    mantle_viscosity = 1e21 / REFERENCE_VISCOSITY
-    initial_viscosity = material.createMask([mantle_viscosity, 1e24 / REFERENCE_VISCOSITY])
-    params.shear_viscosity_0 = initial_viscosity
-    stokes.saddle_preconditioner = 1 / initial_viscosity
-    stokes.solve(zero_init_guess=True)
-    if not stokes.has_solution:
-        raise RuntimeError("Stokes initialization did not converge")
-
-    if nonlinear:
-        # The n=4 power law and viscosity bounds from the original model.
-        prefactor = 4.75e11 / (STRESS_SCALE * TIME_SCALE_S**0.25)
-        power_law = prefactor * stokes.Unknowns.Einv2**(-0.75)
-        slab_viscosity = sympy.Max(
-            sympy.Min(power_law, 1e25 / REFERENCE_VISCOSITY), mantle_viscosity
-        )
-    else:
-        slab_viscosity = 2e23 / REFERENCE_VISCOSITY
-    viscosity = material.createMask([mantle_viscosity, slab_viscosity])
-    params.shear_viscosity_0 = viscosity
-    stokes.saddle_preconditioner = 1 / viscosity
-
+def evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps):
     seconds_per_myr = float((1 * uw.units.megayear).to("second").magnitude)
     elapsed = 0.0
     for step in range(steps + 1):
@@ -140,22 +215,41 @@ def run_slab(cell_size_km=20, steps=1, *, nonlinear=False):
             particles.advection(velocity.sym, dt, corrector=False, evalf=True)
         elapsed += dt
 
-# %% [markdown]
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
 # %% tags=["active-ipynb"]
-# cell_size_km = 20
-# steps = 1
-# nonlinear = False
-
-# %% [markdown]
-# ## Run and inspect the benchmark
-
-# %% tags=["active-ipynb"]
-# diagnostics = list(run_slab(cell_size_km, steps, nonlinear=nonlinear))
+# diagnostics = list(evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps))
 # diagnostics
+
+# %% [markdown]
+# ## Plot the neck width through time
+
+# %% tags=["active-ipynb"]
+# if uw.mpi.rank == 0:
+#     import matplotlib.pyplot as plt
+#
+#     fig, ax = plt.subplots()
+#     ax.plot(
+#         [row["time_myr"] for row in diagnostics],
+#         [row["neck_width_km"] for row in diagnostics],
+#         marker="o",
+#     )
+#     ax.set(xlabel="Time (Myr)", ylabel="Neck width (km)")
+#     plt.show()
+
+# %% [markdown]
+# ## Reusable benchmark runner
+#
+# The script and numerical tests compose the same stages as the notebook.
+
+# %%
+def run_slab(cell_size_km=20, steps=1, *, nonlinear=False):
+    """Run from the original initial condition and yield per-step diagnostics."""
+    mesh, velocity, pressure = make_slab_mesh(cell_size_km)
+    stokes = make_slab_solver(mesh, velocity, pressure)
+    swarm, material = make_slab_materials(mesh)
+    left_swarm, right_swarm = make_edge_tracers(mesh)
+    initialize_slab(stokes, material)
+    set_slab_rheology(stokes, material, nonlinear)
+    yield from evolve_slab(stokes, velocity, swarm, left_swarm, right_swarm, steps)
 
 # %% [markdown]
 # ## Command-line entry point

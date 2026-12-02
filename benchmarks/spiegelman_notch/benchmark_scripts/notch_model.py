@@ -33,7 +33,7 @@
 # __file__ = str(notebook_path)
 # -
 
-# ## Model and numerical setup
+# ## Scaling and benchmark inputs
 
 # +
 """Spiegelman notch localization on a conforming two-layer mesh."""
@@ -66,10 +66,22 @@ class Boundaries(Enum):
     Bottom = 3
     Top = 4
     InnerBoundary = 5
+# -
 
+# + tags=["active-ipynb"]
+# mesh_level = 1
+# # Optional stages: 'von-mises', 'depth-dependent', or 'drucker-prager'.
+# final_stage = "linear"
+# output = Path(__file__).resolve().parents[1] / "output" / "notch_notebook"
+# -
 
-def solve_notch(output, level=2, final_stage="linear"):
-    """Yield physical diagnostics and a vertical centerline profile for each stage."""
+# ## Generate and load the conforming notch mesh
+#
+# The two Gmsh regions meet along the rounded weak seed. The velocity
+# field is quadratic and pressure is linear.
+
+# +
+def make_notch_mesh(output, level):
     mesh_path = output / f"notch-mesh-{level}.msh"
     if uw.mpi.rank == 0:
         output.mkdir(parents=True, exist_ok=True)
@@ -83,6 +95,20 @@ def solve_notch(output, level=2, final_stage="linear"):
     velocity = uw.discretisation.MeshVariable("U", mesh, 2, degree=2)
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
     strain = uw.discretisation.MeshVariable("SR", mesh, 1, degree=1)
+    return mesh, velocity, pressure, strain
+# -
+
+# + tags=["active-ipynb"]
+# mesh, velocity, pressure, strain = make_notch_mesh(output, mesh_level)
+# -
+
+# ## Set up Stokes flow, body force and boundaries
+#
+# The sidewalls drive inward motion. The bottom constrains only its
+# normal velocity, while the top is traction-free.
+
+# +
+def make_notch_solver(mesh, velocity, pressure):
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
 
@@ -99,7 +125,20 @@ def solve_notch(output, level=2, final_stage="linear"):
     stokes.petsc_options["snes_max_it"] = 500
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
+    return stokes, strain_scale, stress_scale, lithostatic_scale
+# -
 
+# + tags=["active-ipynb"]
+# stokes, strain_scale, stress_scale, lithostatic_scale = make_notch_solver(mesh, velocity, pressure)
+# -
+
+# ## Assign the weak and strong material layers
+#
+# Use the Gmsh region labels to assign particles to the lower and upper
+# layers. The upper layer is initially a thousand times more viscous.
+
+# +
+def make_notch_materials(mesh):
     swarm = uw.swarm.Swarm(mesh)
     material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2, proxy_degree=1)
     swarm.populate(fill_param=0)
@@ -110,10 +149,86 @@ def solve_notch(output, level=2, final_stage="linear"):
         raise RuntimeError("Expected every particle to belong to exactly one Gmsh material region")
     with swarm.access(material):
         material.data[:, 0] = np.where(lower, 0, 1)
+    return swarm, material
+# -
 
+# + tags=["active-ipynb"]
+# swarm, material = make_notch_materials(mesh)
+# -
+
+# ## Prepare the strain-rate projection and centerline diagnostics
+
+# +
+def make_notch_diagnostics(mesh, velocity, strain, stokes):
+    projection = uw.systems.Projection(mesh, strain)
+    projection.uw_function = stokes.Unknowns.Einv2
+    projection.smoothing = 1e-3
+    top_flux = uw.maths.BdIntegral(mesh, velocity.sym[1], "Top")
+    return projection, top_flux
+
+
+def measure_notch(
+    stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+):
     dof_locations = np.array([[1.0, -0.9], [1.0, -0.3]])
     depth = np.linspace(1e-5, 1 - 1e-5, 201)
     centerline = np.column_stack([np.zeros_like(depth), -depth])
+    projection.solve()
+    profile = np.column_stack((
+        depth * DEPTH_METRES / 1_000,
+        np.asarray(uw.function.global_evaluate(strain.sym[0], centerline)).ravel() * strain_scale,
+        np.asarray(uw.function.global_evaluate(pressure.sym[0], centerline)).ravel() * stress_scale / 1e6,
+    ))
+    viscosity_samples = np.asarray(uw.function.global_evaluate(viscosity, dof_locations)).ravel()
+    metrics = {
+        "stage": stage,
+        "top_flux_nondimensional": float(top_flux.evaluate()),
+        "lower_viscosity_pa_s": float(viscosity_samples[0]) * BOTTOM_VISCOSITY,
+        "upper_viscosity_pa_s": float(viscosity_samples[1]) * BOTTOM_VISCOSITY,
+    }
+    return metrics, profile
+# -
+
+# + tags=["active-ipynb"]
+# projection, top_flux = make_notch_diagnostics(mesh, velocity, strain, stokes)
+# -
+
+# ## Solve the initial linear problem
+#
+# Start with constant layer viscosities. Check the top outflow against the
+# known side inflow, and sample the two layer viscosities.
+
+# +
+def solve_notch_stage(stokes, material, stage, yield_stress):
+    params = stokes.constitutive_model.Parameters
+    if yield_stress is None:
+        upper_viscosity = TOP_VISCOSITY_RATIO
+    else:
+        plastic_viscosity = yield_stress / (2 * (stokes.Unknowns.Einv2 + 1e-18))
+        upper_viscosity = 1 / (1 / TOP_VISCOSITY_RATIO + 1 / plastic_viscosity)
+    viscosity = material.createMask([1.0, upper_viscosity])
+    params.shear_viscosity_0 = viscosity
+    stokes.solve(zero_init_guess=yield_stress is None)
+    if not stokes.has_solution:
+        raise RuntimeError(f"Stokes solve failed in the {stage} stage")
+    return viscosity
+# -
+
+# + tags=["active-ipynb"]
+# viscosity = solve_notch_stage(stokes, material, "linear", None)
+# metrics, profile = measure_notch(
+#     "linear", viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+# )
+# metrics
+# -
+
+# ## Add von Mises plasticity with a constant yield stress
+#
+# The nonlinear stages are experimental. Each starts from the previous
+# solution. Keep the default `linear` stage to skip them.
+
+# +
+def notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale):
     lithostatic = -lithostatic_scale * mesh.X[1]
     cohesion = 100e6 / stress_scale
     friction = np.deg2rad(30)
@@ -124,56 +239,83 @@ def solve_notch(output, level=2, final_stage="linear"):
         "depth-dependent": tau_lithostatic,
         "drucker-prager": tau_lithostatic + pressure.sym[0],
     }
-    projection = uw.systems.Projection(mesh, strain)
-    projection.uw_function = stokes.Unknowns.Einv2
-    projection.smoothing = 1e-3
-    top_flux = uw.maths.BdIntegral(mesh, velocity.sym[1], "Top")
-    params = stokes.constitutive_model.Parameters
+    return yield_stresses
+# -
+
+# + tags=["active-ipynb"]
+# yield_stresses = notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale)
+# if final_stage != "linear":
+#     stage = "von-mises"
+#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
+#     metrics, profile = measure_notch(
+#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+#     )
+#     print(metrics)
+# -
+
+# ## Add depth dependence
+#
+# Lithostatic pressure raises the yield stress with depth.
+
+# + tags=["active-ipynb"]
+# if final_stage in ("depth-dependent", "drucker-prager"):
+#     stage = "depth-dependent"
+#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
+#     metrics, profile = measure_notch(
+#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+#     )
+#     print(metrics)
+# -
+
+# ## Include the solved pressure term
+#
+# This last stage retains the original Drucker–Prager pressure term. See
+# the case README for the difference from the published formulation.
+
+# + tags=["active-ipynb"]
+# if final_stage == "drucker-prager":
+#     stage = "drucker-prager"
+#     viscosity = solve_notch_stage(stokes, material, stage, yield_stresses[stage])
+#     metrics, profile = measure_notch(
+#         stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+#     )
+#     print(metrics)
+# -
+
+# ## Plot the latest centerline profile
+
+# + tags=["active-ipynb"]
+# if uw.mpi.rank == 0:
+#     import matplotlib.pyplot as plt
+#
+#     fig, (strain_ax, pressure_ax) = plt.subplots(1, 2, sharey=True)
+#     strain_ax.plot(profile[:, 1], profile[:, 0])
+#     strain_ax.set(xlabel="Strain-rate invariant (s⁻¹)", ylabel="Depth (km)")
+#     strain_ax.invert_yaxis()
+#     pressure_ax.plot(profile[:, 2], profile[:, 0])
+#     pressure_ax.set_xlabel("Pressure (MPa)")
+#     plt.show()
+# -
+
+# ## Reusable benchmark runner
+#
+# The script and numerical tests use the same stage helpers as the notebook.
+
+# +
+def solve_notch(output, level=2, final_stage="linear"):
+    """Yield physical diagnostics and a vertical centerline profile for each stage."""
+    mesh, velocity, pressure, strain = make_notch_mesh(output, level)
+    stokes, strain_scale, stress_scale, lithostatic_scale = make_notch_solver(mesh, velocity, pressure)
+    swarm, material = make_notch_materials(mesh)
+    yield_stresses = notch_yield_stresses(mesh, pressure, stress_scale, lithostatic_scale)
+    projection, top_flux = make_notch_diagnostics(mesh, velocity, strain, stokes)
     for stage, yield_stress in yield_stresses.items():
-        if yield_stress is None:
-            upper_viscosity = TOP_VISCOSITY_RATIO
-        else:
-            plastic_viscosity = yield_stress / (2 * (stokes.Unknowns.Einv2 + 1e-18))
-            upper_viscosity = 1 / (1 / TOP_VISCOSITY_RATIO + 1 / plastic_viscosity)
-        viscosity = material.createMask([1.0, upper_viscosity])
-        params.shear_viscosity_0 = viscosity
-        stokes.solve(zero_init_guess=yield_stress is None)
-        if not stokes.has_solution:
-            raise RuntimeError(f"Stokes solve failed in the {stage} stage")
-        projection.solve()
-        profile = np.column_stack((
-            depth * DEPTH_METRES / 1_000,
-            np.asarray(uw.function.global_evaluate(strain.sym[0], centerline)).ravel() * strain_scale,
-            np.asarray(uw.function.global_evaluate(pressure.sym[0], centerline)).ravel() * stress_scale / 1e6,
-        ))
-        viscosity_samples = np.asarray(uw.function.global_evaluate(viscosity, dof_locations)).ravel()
-        metrics = {
-            "stage": stage,
-            "top_flux_nondimensional": float(top_flux.evaluate()),
-            "lower_viscosity_pa_s": float(viscosity_samples[0]) * BOTTOM_VISCOSITY,
-            "upper_viscosity_pa_s": float(viscosity_samples[1]) * BOTTOM_VISCOSITY,
-        }
-        yield metrics, profile
+        viscosity = solve_notch_stage(stokes, material, stage, yield_stress)
+        yield measure_notch(
+            stage, viscosity, strain, pressure, projection, top_flux, strain_scale, stress_scale
+        )
         if stage == final_stage:
             break
-# -
-
-# ## Benchmark inputs
-#
-# Edit these values and rerun the following cells to try another configuration.
-
-# + tags=["active-ipynb"]
-# mesh_level = 1
-# final_stage = 'linear'
-# output = Path(__file__).resolve().parents[1] / 'output' / 'notch_notebook'
-# -
-
-# ## Run and inspect the benchmark
-
-# + tags=["active-ipynb"]
-# results = list(solve_notch(output, level=mesh_level, final_stage=final_stage))
-# metrics, profile = results[-1]
-# metrics
 # -
 
 # ## Command-line entry point

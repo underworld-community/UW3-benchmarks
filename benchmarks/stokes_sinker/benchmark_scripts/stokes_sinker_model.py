@@ -36,7 +36,7 @@
 # sys.path.insert(0, str(notebook_path.parent))
 
 # %% [markdown]
-# ## Model and numerical setup
+# ## Imports and material parameters
 
 # %%
 """Track a dense circular inclusion settling in a bounded 2D Stokes flow."""
@@ -87,16 +87,53 @@ def _tracer_point(tracer) -> np.ndarray:
     return point
 
 
-def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
-    """Run the Stokes solve and marker advection for the requested number of steps."""
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Use the equal-viscosity disk to compare with a Fourier reference, or
+# switch to the legacy case for the viscosity-contrast trajectory.
+
+# %% tags=["active-ipynb"]
+# variant = 'equal-viscosity'
+# resolution = 24
+# steps = 1
+
+# %%
+def validate_inputs(resolution: int, steps: int) -> None:
+    """Reject a mesh or step count below the benchmark's minimum."""
     if resolution < 8 or steps < 1:
         raise ValueError("Use a resolution of at least 8 and at least one step.")
 
+# %% [markdown]
+# ## Mesh, velocity, and pressure
+#
+# The two-dimensional box spans x from −1 to 1 and y from 0 to 1.
+# Discretize velocity with Q2 and pressure with continuous Q1.
+
+# %%
+def build_fields(resolution: int):
+    """Build the rectangular mesh and its Stokes fields."""
     mesh = uw.meshing.StructuredQuadBox(
         minCoords=MIN_COORDS, maxCoords=MAX_COORDS, elementRes=(resolution, resolution),
     )
     velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
     pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1, continuous=True)
+    return mesh, velocity, pressure
+
+# %% tags=["active-ipynb"]
+# validate_inputs(resolution, steps)
+# mesh, velocity, pressure = build_fields(resolution)
+# mesh
+
+# %% [markdown]
+# ## Dense disk and passive center tracer
+#
+# Label particles in the disk as the dense material, then place a separate
+# passive tracer at the initial center.
+
+# %%
+def build_swarms(mesh):
+    """Create the material swarm and the center tracer."""
     swarm = uw.swarm.Swarm(mesh=mesh)
     material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2)
     swarm.populate(fill_param=2)
@@ -105,7 +142,21 @@ def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
 
     tracer = uw.swarm.Swarm(mesh=mesh)
     tracer.add_particles_with_coordinates(np.array([CENTER]))
+    return swarm, material, tracer
 
+# %% tags=["active-ipynb"]
+# swarm, material, tracer = build_swarms(mesh)
+# material, tracer
+
+# %% [markdown]
+# ## Stokes equations, material laws, and free-slip walls
+#
+# The two materials set the viscosity and vertical buoyancy force.
+# All four walls constrain velocity only in the normal direction.
+
+# %%
+def configure_stokes(mesh, velocity, pressure, material, variant: str):
+    """Configure the variable-viscosity Stokes solve."""
     stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
     stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
     viscosity = material.createMask([BACKGROUND_VISCOSITY, INCLUSION_VISCOSITIES[variant]])
@@ -119,7 +170,21 @@ def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
     stokes.tolerance = 1.0e-8
     if uw.mpi.size == 1:
         stokes.petsc_options["pc_type"] = "lu"
+    return stokes
 
+# %% tags=["active-ipynb"]
+# stokes = configure_stokes(mesh, velocity, pressure, material, variant)
+# stokes.bodyforce
+
+# %% [markdown]
+# ## Independent initial-speed reference
+#
+# The equal-viscosity disk has an independent Fourier solution. Compare
+# only its initial speed because the disk changes shape during advection.
+
+# %%
+def initial_reference_speed(variant: str) -> float | None:
+    """Return the equal-viscosity initial center speed where applicable."""
     reference = None
     if variant == "equal-viscosity":
         reference = uniform_viscosity_center_velocity(
@@ -127,7 +192,23 @@ def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
             (CENTER[0] - MIN_COORDS[0], CENTER[1] - MIN_COORDS[1]), RADIUS,
             INCLUSION_DENSITY - BACKGROUND_DENSITY, GRAVITY, BACKGROUND_VISCOSITY,
         )
+    return reference
 
+# %% tags=["active-ipynb"]
+# reference = initial_reference_speed(variant)
+# reference
+
+# %% [markdown]
+# ## Solve and advect the swarms
+#
+# Solve Stokes, measure the current tracer velocity, and advance both swarms.
+# Retain each tracer position before and after advection.
+
+# %%
+def advance_sinker(
+    velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
+) -> list[SinkerStep]:
+    """Solve, sample, and advect at each step."""
     results = []
     time = 0.0
     for step in range(steps):
@@ -152,22 +233,46 @@ def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
         time += dt
     return results
 
+# %% tags=["active-ipynb"]
+# history = advance_sinker(
+#     velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
+# )
+
 # %% [markdown]
-# ## Benchmark inputs
+# ## Inspect and plot the tracer displacement
 #
-# Edit these values and rerun the following cells to try another configuration.
+# The first row also stores the initial Fourier velocity for the
+# equal-viscosity variant.
 
 # %% tags=["active-ipynb"]
-# variant = 'equal-viscosity'
-# resolution = 24
-# steps = 1
+# history
+
+# %% tags=["active-ipynb"]
+# import matplotlib.pyplot as plt
+#
+# times = [row.time for row in history] + [history[-1].time_after]
+# heights = [row.y for row in history] + [history[-1].y_after]
+# fig, ax = plt.subplots()
+# ax.plot(times, heights, "o-")
+# ax.set(xlabel="Nondimensional time", ylabel="Tracer height")
+# plt.show()
 
 # %% [markdown]
-# ## Run and inspect the benchmark
+# ## Compose the same stages for the CLI and tests
 
-# %% tags=["active-ipynb"]
-# history = solve(variant, resolution, steps=steps)
-# history
+# %%
+def solve(
+    variant: str, resolution: int, steps: int = 1,
+) -> list[SinkerStep]:
+    """Run the Stokes solve and marker advection for the requested number of steps."""
+    validate_inputs(resolution, steps)
+    mesh, velocity, pressure = build_fields(resolution)
+    swarm, material, tracer = build_swarms(mesh)
+    stokes = configure_stokes(mesh, velocity, pressure, material, variant)
+    reference = initial_reference_speed(variant)
+    return advance_sinker(
+        velocity, stokes, swarm, tracer, variant, resolution, steps, reference,
+    )
 
 # %% [markdown]
 # ## Command-line entry point
