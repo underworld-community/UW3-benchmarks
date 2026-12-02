@@ -97,12 +97,10 @@ params = uw.Params(
 # %%
 if __name__ == "__main__" and "__file__" in globals():
     cli_script = Path(__file__).resolve().parents[1] / "darcy_cli.py"
-    configure_cli_outputs = run_path(str(cli_script))["configure_outputs"]
-    csv_path, figure_path, plot_script = configure_cli_outputs(params, legacy=globals().get("legacy", False))
+    configure_outputs = run_path(str(cli_script))["configure_outputs"]
+    csv_path, figure_path, plot_script = configure_outputs(params, legacy=globals().get("legacy", False))
 else:
-    output_dir = Path("../output/figures")
-    if uw.mpi.rank == 0 and not output_dir.exists(): os.mkdir(output_dir)
-    figure_path = output_dir / "darcy_profile.svg"
+    figure_path = Path("../output/figures/darcy_profile.svg")
     csv_path = None
     plot_script = Path("../postprocessing/plot_darcy_1d.py")
 
@@ -262,36 +260,32 @@ profile = np.column_stack(
     (y_coords, numerical_pressure, exact_pressure, numerical_flux, exact_flux)
 )
 max_pressure_error = float(np.max(np.abs(numerical_pressure - exact_pressure)))
-if uw.mpi.rank == 0:
-    print(f"Maximum pressure error: {max_pressure_error:.6g}")
 
 # %% [markdown]
-# ### Plot the comparison
+# ### Save the comparison
 #
 # Save the pressure and flux comparison locally. The Python entry point can
 # also export the sampled profiles as CSV. Warn after saving the requested
 # outputs so coarse-mesh runs can be inspected.
 
 # %%
-if uw.mpi.rank == 0 and figure_path is not None:
-    plot_profile = run_path(str(plot_script))["plot_profile"]
-    plot_profile(profile, figure_path, interface=params.uw_interface)
-
-# %%
-if csv_path is not None and uw.mpi.rank == 0:
-    csv_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savetxt(
-        csv_path, profile, delimiter=",", comments="",
-        header="y,pressure,exact_pressure,vertical_flux,exact_vertical_flux",
-    )
-
-# %%
 pressure_tolerance = 1.0e-2
-if uw.mpi.rank == 0 and (
-    not np.isfinite(max_pressure_error) or max_pressure_error > pressure_tolerance
-):
-    warnings.warn(
-        f"Centerline pressure error {max_pressure_error:.6g} is outside "
-        f"the benchmark tolerance of {pressure_tolerance:g}.",
-        RuntimeWarning,
-    )
+if uw.mpi.rank == 0:
+    print(f"Maximum pressure error: {max_pressure_error:.6g}")
+    if figure_path is not None:
+        if not figure_path.parent.exists():
+            os.mkdir(figure_path.parent)
+        plot_profile = run_path(str(plot_script))["plot_profile"]
+        plot_profile(profile, figure_path, interface=params.uw_interface)
+    if csv_path is not None:
+        csv_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savetxt(
+            csv_path, profile, delimiter=",", comments="",
+            header="y,pressure,exact_pressure,vertical_flux,exact_vertical_flux",
+        )
+    if not np.isfinite(max_pressure_error) or max_pressure_error > pressure_tolerance:
+        warnings.warn(
+            f"Centerline pressure error {max_pressure_error:.6g} is outside "
+            f"the benchmark tolerance of {pressure_tolerance:g}.",
+            RuntimeWarning,
+        )
