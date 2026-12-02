@@ -30,15 +30,19 @@ pass `--show-plot` for the optional single-rank PyVista views. Use
 Do not commit or upload HDF5 output.
 
 The default triangular mesh has target cell size 0.05. The serial pressure test
-uses an absolute tolerance of 0.01. The flux test uses an interface-aligned
-20-by-20 quad mesh and checks the interior flux in each layer to 1% relative
-error, with and without gravity. The pressure test covers both the coordinate-based
-and particle-based variants. To run the latter, pass `--permeability swarm`.
+uses an absolute tolerance of 0.01. Runs above that tolerance save their
+requested figures and CSV before reporting a warning. The flux test uses an
+interface-aligned 20-by-20 quad mesh and checks the interior flux in each
+layer to 1% relative error, with and without gravity. The pressure test
+covers both the coordinate-based and particle-based variants. To run the
+latter, pass `--permeability swarm`.
 
 The [original launcher](../../Working/Cartesian/Ex_Darcy_1D_benchmark.py)
 accepts its existing command-line options. To export a local CSV from the
 maintained runner, pass `--output` with a path under `output/`. Pass the CSV
 to [the plot script](postprocessing/plot_darcy_1d.py) to regenerate the figure.
+For a run with a custom layer boundary, pass its value to the plotter with
+`--interface`.
 
 ## Two-rank verification
 

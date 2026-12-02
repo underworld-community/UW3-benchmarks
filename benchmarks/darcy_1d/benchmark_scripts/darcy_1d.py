@@ -8,6 +8,7 @@
 # %%
 from pathlib import Path
 from runpy import run_path
+import warnings
 
 import numpy as np
 import sympy
@@ -49,6 +50,31 @@ csv_path = None
 if __name__ == "__main__":
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
+
+# %% [markdown]
+# ### Validate Inputs
+#
+# Check the same settings whether they came from the notebook or the CLI.
+
+# %%
+if not isinstance(params.uw_resolution, (int, np.integer)) or params.uw_resolution < 4:
+    raise ValueError("Resolution must be an integer of at least 4.")
+if params.uw_mesh not in ("simplex", "quad"):
+    raise ValueError("Mesh type must be simplex or quad.")
+if params.uw_permeability not in ("piecewise", "swarm"):
+    raise ValueError("Permeability representation must be piecewise or swarm.")
+if not np.isfinite((
+    params.uw_left, params.uw_right, params.uw_bottom, params.uw_top,
+    params.uw_interface, params.uw_k_lower, params.uw_k_upper,
+    params.uw_gravity, params.uw_pressure_drop,
+)).all():
+    raise ValueError("Domain bounds, interface, permeabilities, gravity, and pressure drop must be finite.")
+if params.uw_left >= params.uw_right or params.uw_bottom >= params.uw_top:
+    raise ValueError("Each lower domain bound must be smaller than its upper bound.")
+if not params.uw_bottom < params.uw_interface < params.uw_top:
+    raise ValueError("The interface must lie strictly between the bottom and top of the domain.")
+if min(params.uw_k_lower, params.uw_k_upper) <= 0.0:
+    raise ValueError("Both layer permeabilities must be positive.")
 
 # %% [markdown]
 # ### Create Mesh
@@ -147,6 +173,8 @@ darcy.solve()
 
 # %%
 if params.uw_show_plot and uw.mpi.size == 1:
+    from underworld3 import visualisation as vis
+
     vis.plot_vector(
         mesh, velocity, vector_name="Darcy flux", scalar=pressure, scalar_name="Pressure",
         cmap="coolwarm", show_edges=True, show_arrows=True, vfreq=3, vmag=100.0,
@@ -195,9 +223,9 @@ exact_flux = np.full_like(y_coords, float(reference.flux))
 # %% [markdown]
 # ### Compare pressure and vertical flux
 #
-# The pressure comparison uses an absolute tolerance of 0.01 on the default
-# mesh. The tests check projected flux separately on an interface-aligned quad
-# mesh, away from the boundaries and the permeability jump.
+# The regression tests require a pressure error of at most 0.01 on the
+# default mesh. They check projected flux separately on an interface-aligned
+# quad mesh, away from the boundaries and the permeability jump.
 
 # %%
 profile = np.column_stack(
@@ -206,16 +234,13 @@ profile = np.column_stack(
 max_pressure_error = float(np.max(np.abs(numerical_pressure - exact_pressure)))
 if uw.mpi.rank == 0:
     print(f"Maximum pressure error: {max_pressure_error:.6g}")
-if max_pressure_error > 1.0e-2 or not np.isfinite(max_pressure_error):
-    raise RuntimeError(
-        f"Centerline pressure error {max_pressure_error:.6g} exceeds tolerance 0.01."
-    )
 
 # %% [markdown]
 # ### Plot the comparison
 #
 # Save the pressure and flux comparison locally. The Python entry point can
-# also export the sampled profiles as CSV.
+# also export the sampled profiles as CSV. Warn after saving the requested
+# outputs so coarse-mesh runs can be inspected.
 
 # %%
 if uw.mpi.rank == 0 and figure_path is not None:
@@ -229,4 +254,15 @@ if uw.mpi.rank == 0 and csv_path is not None:
     np.savetxt(
         csv_path, profile, delimiter=",", comments="",
         header="y,pressure,exact_pressure,vertical_flux,exact_vertical_flux",
+    )
+
+# %%
+pressure_tolerance = 1.0e-2
+if uw.mpi.rank == 0 and (
+    not np.isfinite(max_pressure_error) or max_pressure_error > pressure_tolerance
+):
+    warnings.warn(
+        f"Centerline pressure error {max_pressure_error:.6g} is outside "
+        f"the benchmark tolerance of {pressure_tolerance:g}.",
+        RuntimeWarning,
     )

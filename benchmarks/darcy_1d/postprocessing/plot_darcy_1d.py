@@ -28,9 +28,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", help="CSV written by darcy_1d.py")
     parser.add_argument("--output", default="darcy-profile.svg")
+    parser.add_argument("--interface", type=float, default=-0.25,
+                        help="Vertical coordinate of the permeability jump")
     args = parser.parse_args()
     profile = np.loadtxt(args.profile, delimiter=",", skiprows=1, ndmin=2)
-    plot_profile(profile, args.output)
+    plot_profile(profile, args.output, interface=args.interface)
 
 
 if __name__ == "__main__":

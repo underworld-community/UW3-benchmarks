@@ -1,7 +1,6 @@
 """Command-line options for the two-layer Darcy benchmark."""
 
 import argparse
-import math
 from pathlib import Path
 
 
@@ -32,12 +31,4 @@ def parse_options(params, figure_path, *, legacy=False):
     figure_path = overrides.pop("figure")
     for name, value in overrides.items():
         setattr(params, name, value)
-    if params.uw_resolution < 4:
-        parser.error("--resolution must be at least 4")
-    if not math.isfinite(params.uw_gravity):
-        parser.error("--gravity must be finite")
-    if params.uw_mesh not in ("simplex", "quad"):
-        parser.error("mesh must be simplex or quad")
-    if params.uw_permeability not in ("piecewise", "swarm"):
-        parser.error("permeability must be piecewise or swarm")
     return csv_path, figure_path
