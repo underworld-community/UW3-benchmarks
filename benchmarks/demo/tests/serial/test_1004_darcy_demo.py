@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from runpy import run_path
+import shutil
 
 import numpy as np
 import pytest
@@ -15,8 +16,14 @@ def test_demo_matches_analytical_pressure_and_generates_figure(tmp_path, monkeyp
     monkeypatch.setenv("MPLBACKEND", "Agg")
 
     demo = Path(__file__).resolve().parents[2]
-    runner = run_path(str(demo / "benchmark_scripts" / "run_darcy.py"))
-    inputs = runner["read_inputs"](demo / "model_inputs" / "darcy.toml")
+    isolated_case = tmp_path / "standalone_case"
+    for folder in ("benchmark_scripts", "model_inputs", "postprocessing"):
+        shutil.copytree(demo / folder, isolated_case / folder, symlinks=True)
+
+    input_path = isolated_case / "model_inputs" / "darcy.toml"
+    assert not input_path.is_symlink()
+    runner = run_path(str(isolated_case / "benchmark_scripts" / "run_darcy.py"))
+    inputs = runner["read_inputs"](input_path)
     figure = tmp_path / "figures" / "darcy.svg"
     profile = runner["run_demo"](inputs, figure)
 

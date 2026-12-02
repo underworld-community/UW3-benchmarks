@@ -1,6 +1,6 @@
 # Benchmark guidelines
 
-A benchmark tests a specific numerical claim. Give each case a stable name and a directory under `benchmarks/<benchmark_name>/`. Use the [Darcy flow demo](../../../demo/README.md) as a worked example. Keep variants of one problem with that case and identify them by their published names or case IDs.
+A benchmark tests a specific numerical claim. Give each case a stable name and a directory under `benchmarks/<benchmark_name>/`. Use the [Darcy flow demo](../../../benchmarks/demo/README.md) as a worked example. Keep variants of one problem with that case and identify them by their published names or case IDs.
 
 ## What to include
 

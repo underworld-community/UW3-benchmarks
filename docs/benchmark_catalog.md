@@ -1,5 +1,7 @@
 # Benchmark catalog
 
+Start with the [self-contained Darcy demo](../benchmarks/demo/README.md) to run a worked example or create a new case.
+
 See the [live test badges and workflow reports](../README.md#test-results) for the latest Stable and Development serial suites. Each run summary lists pytest results per case.
 
 **Migrated** cases have a case directory and numerical pytest checks. **Partial** means a verification variant passed and the named scientific comparison is still pending. See each case README for tested configurations. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.

@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'demo/**'
-      - 'benchmarks/darcy_1d/**'
+      - 'benchmarks/demo/**'
       - 'pytest.ini'
       - '.github/workflows/demo-stable.yml'
       - '.github/workflows/benchmark-pytest.yml'

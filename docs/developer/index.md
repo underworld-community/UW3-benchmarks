@@ -1,6 +1,6 @@
 # Developer Documentation
 
-Start with the [Darcy demo](../../demo/README.md) to see the files a benchmark needs and how to run its numerical check.
+Start with the [Darcy demo](../../benchmarks/demo/README.md) to see the files a benchmark needs and how to run its numerical check.
 
 | Topic | Guide |
 | --- | --- |

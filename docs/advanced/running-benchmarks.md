@@ -28,7 +28,7 @@ docker run --rm -p 127.0.0.1:8888:8888 uw3-benchmarks
 Run the existing headless numerical checks with:
 
 ```bash
-python -m pytest -q benchmarks demo
+python -m pytest -q benchmarks
 ```
 
 For one case, point pytest at its directory:

@@ -24,9 +24,6 @@ __pycache__/
 .pytest_cache/
 .meshes/
 output/
-!/demo/output/
-/demo/output/*
-!/demo/output/README.md
 !/benchmarks/*/output/
 /benchmarks/*/output/*
 !/benchmarks/*/output/README.md

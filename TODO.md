@@ -10,16 +10,16 @@ UW3-benchmarks/
 ├── CONTRIBUTING.md
 ├── TODO.md
 ├── AGENTS.md
-├── demo/
-│   ├── README.md
-│   ├── benchmark_scripts/
-│   ├── tests/
-│   │   ├── serial/
-│   │   └── parallel/
-│   ├── postprocessing/
-│   ├── model_inputs/
-│   └── output/                   # Local figures and reports
 ├── benchmarks/
+│   ├── demo/
+│   │   ├── README.md
+│   │   ├── benchmark_scripts/
+│   │   ├── tests/
+│   │   │   ├── serial/
+│   │   │   └── parallel/
+│   │   ├── postprocessing/
+│   │   ├── model_inputs/
+│   │   └── output/                   # Local figures and reports
 │   ├── darcy_1d/
 │   ├── solcx/
 │   ├── sinking_block/
@@ -64,10 +64,10 @@ The equal-viscosity sinking-block comparison passed at 32 and 64 cells per side.
 - [ ] **Finish the pending scientific comparisons.** Resolve the thrust-wedge yield law and reference, and reproduce the outstanding published results listed in the catalog.
 - [x] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 
-## 2. Build the starter benchmark in `demo/`
+## 2. Build the starter benchmark in `benchmarks/demo/`
 
-- [x] **Use 1D Darcy flow as the worked example.** Reuse the benchmark’s numerical setup so the demo and catalog entry stay in sync. Include the files needed to run the model, regenerate its comparison figure, and run pytest.
-- [x] **Write `demo/README.md`.** Explain exactly what is benchmarked in Underworld3. Identify the published case or analytical solution, cite its source and relevant follow-up publications, and document assumptions specific to this implementation.
+- [x] **Use 1D Darcy flow as the worked example.** Include an independent solver, inputs, plotter, and tests so contributors can run a copy without another benchmark directory.
+- [x] **Write `benchmarks/demo/README.md`.** Explain exactly what is benchmarked in Underworld3. Identify the published case or analytical solution, cite its source and relevant follow-up publications, and document assumptions specific to this implementation.
 - [x] **Document the demo workflow.** Link to upstream installation guides for Stable and Development. Document how to run, plot, and test the demo, and point readers to the case reference and tolerances.
 - [x] **Document how to contribute a case.** Explain how to fork the repository, get the demo from Git or a ZIP, copy editable inputs, run local tests, and open a pull request. [Contribution guide](CONTRIBUTING.md)
 

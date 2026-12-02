@@ -1,0 +1,5 @@
+# Set cells per side for quads or the inverse target cell size for triangles.
+resolution = 20
+mesh_type = "simplex"
+# Zero gravity keeps the default example pressure-driven.
+gravity = 0.0
