@@ -16,7 +16,7 @@ To start from a ZIP, choose **Code → Download ZIP** in your fork, then extract
 
 ## Build and test the case
 
-1. Activate [Underworld3 v3.2.0](docs/advanced/running-benchmarks.md#install-underworld3). Replace the demo model, inputs, plots, and tests with your case. The demo runner and plotting script both reference `benchmarks/darcy_1d/`. Update those references and the case README.
+1. Set up and activate the [latest stable Underworld3 release](docs/advanced/running-benchmarks.md#latest-stable-release). Replace the demo model, inputs, plots, and tests with your case. The demo runner and plotting script both reference `benchmarks/darcy_1d/`. Update those references and the case README.
 2. Follow the [benchmark guidelines](docs/developer/guides/benchmark-guidelines.md) for the folder layout, reference publication, numerical tolerances, and tests. Run the model and generate the comparison figure using your documented commands.
 3. From the repository root, run `python -m pytest -q benchmarks/my_benchmark/tests/serial`. If you provide an MPI test, pass its `ptest_*.py` file explicitly to pytest. Otherwise, explain parallel coverage in `tests/parallel/README.md`.
 4. Keep generated figures, reports, and data local. Track only `output/README.md` inside `output/`. Keep `.h5` and `.hdf5` files out of Git and GitHub Actions artifacts.

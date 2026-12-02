@@ -4,16 +4,19 @@ This repository collects geodynamics benchmarks for Underworld3. The benchmarks 
 
 ## Getting Started
 
-Clone or download this repository, then set up **Underworld3 v3.2.0** in a separate checkout. The commands below use Pixi.
+Clone or download this repository, then choose an Underworld3 version for your separate checkout.
+
+- **[Latest stable release](https://github.com/underworldcode/underworld3/releases/latest)** is the recommended starting point for running or developing a benchmark.
+- **[`development` branch](https://github.com/underworldcode/underworld3/tree/development)** is for checking how a benchmark works with upcoming changes.
+
+Follow the [Underworld3 setup guide](docs/advanced/running-benchmarks.md#install-underworld3) to get the release or branch you chose. From that checkout, set up the Pixi environment.
 
 ```bash
-git clone --branch v3.2.0 https://github.com/underworldcode/underworld3.git
-cd underworld3
 ./uw setup
 pixi shell -e runtime
 ```
 
-Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to the UW3-benchmarks checkout. See the [run guide](docs/advanced/running-benchmarks.md#install-underworld3) for the container option and macOS setup help.
+Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to your UW3-benchmarks checkout.
 
 ### Run the Darcy flow demo
 
@@ -37,7 +40,7 @@ Browse the [benchmark catalog](docs/benchmark_catalog.md) to find cases by physi
 | [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [Stable results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml) |
 | [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [Development results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml) |
 
-Stable checks use the pinned v3.2.0 release. Development checks follow the upstream development branch and help identify compatibility changes. Run the serial suite from the repository root.
+Stable CI uses a pinned release for reproducibility. Development CI follows the upstream development branch. Each job summary records the exact Underworld3 revision. Run the serial suite from the repository root.
 
 ```bash
 python -m pytest -q benchmarks demo

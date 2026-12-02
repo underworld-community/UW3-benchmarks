@@ -2,19 +2,38 @@
 
 ## Install Underworld3
 
-Use the pinned **v3.2.0** release. Set up a separate Underworld3 checkout with Pixi.
+### Latest stable release
+
+Use the [latest stable release](https://github.com/underworldcode/underworld3/releases/latest) for normal benchmark work. Replace `RELEASE_TAG` with the tag shown on the release page, then clone Underworld3 in a separate directory.
 
 ```bash
-git clone --branch v3.2.0 https://github.com/underworldcode/underworld3.git
+git clone --branch RELEASE_TAG https://github.com/underworldcode/underworld3.git
 cd underworld3
+```
+
+### Development branch
+
+Use the [`development` branch](https://github.com/underworldcode/underworld3/tree/development) to check compatibility with upcoming changes.
+
+```bash
+git clone --branch development https://github.com/underworldcode/underworld3.git underworld3-development
+cd underworld3-development
+```
+
+### Set up Pixi
+
+From the Underworld3 checkout, configure and activate the runtime environment.
+
+```bash
 ./uw setup
 pixi shell -e runtime
 python -c 'import underworld3 as uw; print(uw.__version__, uw.__file__)'
+git rev-parse HEAD
 ```
 
-Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to the benchmark checkout. The pinned release commit is `561e3829398744a77f6b6c3a78f25437f88eba80`. [Underworld3 installation guide](https://underworld3.readthedocs.io/en/latest/beginner/installation.html)
+Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. Record the Git revision with your results. In the activated shell, change to the benchmark checkout. [Underworld3 installation guide](https://underworld3.readthedocs.io/en/latest/beginner/installation.html)
 
-For JupyterLab in a container, run these commands from the benchmark checkout and open the token URL printed by Jupyter.
+The repository Dockerfile uses a pinned Underworld3 image. For JupyterLab in a container, run these commands from the benchmark checkout and open the token URL printed by Jupyter.
 
 ```bash
 docker build -t uw3-benchmarks .
