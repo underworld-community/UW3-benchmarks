@@ -5,5 +5,6 @@ from runpy import run_path
 
 
 if __name__ == "__main__":
-    benchmark = Path(__file__).resolve().parents[2] / "benchmarks" / "solcx" / "solcx_model.py"
-    run_path(str(benchmark), run_name="__main__")
+    root = Path(__file__).resolve().parents[2]
+    model = root / "benchmarks" / "solcx" / "benchmark_scripts" / "solcx_model.py"
+    run_path(str(model))["main"](legacy=True)

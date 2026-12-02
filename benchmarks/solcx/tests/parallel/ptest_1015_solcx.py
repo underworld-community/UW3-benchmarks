@@ -13,9 +13,10 @@ run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_m
 
 @pytest.mark.level_2
 def test_solcx_errors_converge_on_two_ranks(tmp_path):
-    args = ["--resolution", "8", "16", "--iterative"]
-    serial = run_model("solcx", "solcx_model.py", args, tmp_path, ranks=1)
-    parallel = run_model("solcx", "solcx_model.py", args, tmp_path, ranks=2)
+    script = "benchmark_scripts/solcx_model.py"
+    args = ["--resolution", "8", "16", "--iterative", "--figure", str(tmp_path / "refinement.png")]
+    serial = run_model("solcx", script, args, tmp_path, ranks=1)
+    parallel = run_model("solcx", script, args, tmp_path, ranks=2)
     for field, limit in (("velocity_relative_l2", 0.002), ("pressure_relative_l2", 0.10)):
         coarse, fine = parallel[field]
         assert fine < min(coarse, limit), (field, coarse, fine)

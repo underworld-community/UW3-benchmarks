@@ -41,10 +41,11 @@ passes the errors in memory to `postprocessing/` and saves the convergence
 plot in `output/figures/`. Use `output/reports/` for local reports and PDFs.
 Generated files stay local. Do not commit or upload HDF5 output.
 
-The original case scripts and the launcher in `Working/Cartesian/` still
-accept their existing options. The original model launcher defaults to 64
-cells per side. For a local CSV, use `--output` with a path under `output/`.
-The original plotter accepts that file as before.
+The [original launcher](../../Working/Cartesian/Ex_Stokes_Cartesian_SolCx.py)
+accepts its existing command-line options and defaults to 64 cells per side.
+To export a local CSV, pass `--output` with a path under `output/`. For a
+convergence plot, include at least two mesh resolutions in the CSV and pass
+it to [the plot script](postprocessing/solcx_plot.py).
 
 ## Validation
 
