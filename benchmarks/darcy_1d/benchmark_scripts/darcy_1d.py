@@ -104,12 +104,9 @@ velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
 
 # +
 if show_plot and uw.mpi.size == 1:
-    import pyvista as pv
     from underworld3 import visualisation as vis
 
-    plotter = pv.Plotter()
-    plotter.add_mesh(vis.mesh_to_pv_mesh(mesh), show_edges=True)
-    plotter.show(cpos="xy")
+    vis.plot_mesh(mesh)
 # -
 
 # ## Set up the Darcy solver
@@ -131,8 +128,7 @@ if permeability_field == "swarm":
     swarm = uw.swarm.Swarm(mesh)
     material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2, proxy_continuous=False)
     swarm.populate(fill_param=2)
-    with swarm.access(material):
-        material.data[:, 0] = (swarm.data[:, 1] >= interface).astype(int)
+    material.array[:, 0, 0] = (swarm.coords[:, 1] >= interface).astype(int)
     permeability = k_lower * material.sym[0] + k_upper * material.sym[1]
 else:
     permeability = sympy.Piecewise((k_lower, mesh.X[1] < interface), (k_upper, True))
@@ -168,25 +164,15 @@ darcy.solve()
 
 # ## Inspect pressure and flow in two dimensions
 #
-# The optional serial view colours the mesh by pressure and shows the
-# projected flow as streamlines and arrows.
+# The optional serial view colours the mesh by pressure. Arrows show the
+# direction and relative magnitude of the projected Darcy flux.
 
 # +
 if show_plot and uw.mpi.size == 1:
-    pvmesh = vis.mesh_to_pv_mesh(mesh)
-    pvmesh.point_data["Pressure"] = vis.scalar_fn_to_pv_points(pvmesh, pressure.sym[0])
-    pvmesh.point_data["Darcy flux"] = vis.vector_fn_to_pv_points(pvmesh, velocity.sym)
-    seeds = pv.PolyData(pvmesh.cell_centers().points[::3])
-    streamlines = pvmesh.streamlines_from_source(
-        seeds, vectors="Darcy flux", integration_direction="both",
-        max_steps=1000, initial_step_length=0.001, max_step_length=0.01,
+    vis.plot_vector(
+        mesh, velocity, vector_name="Darcy flux", scalar=pressure, scalar_name="Pressure",
+        cmap="coolwarm", show_edges=True, show_arrows=True, vfreq=3, vmag=100.0,
     )
-
-    plotter = pv.Plotter()
-    plotter.add_mesh(pvmesh, scalars="Pressure", cmap="coolwarm", show_edges=True)
-    plotter.add_mesh(streamlines, color="black")
-    plotter.add_arrows(pvmesh.points, pvmesh.point_data["Darcy flux"], mag=0.005)
-    plotter.show(cpos="xy")
 # -
 
 # ## Sample the numerical solution along the centerline
