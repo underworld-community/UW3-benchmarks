@@ -5,8 +5,6 @@
 | [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [![Stable results for the SolCx serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-stable.yml/badge.svg?branch=main&event=push)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-stable.yml?query=branch%3Amain) |
 | [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [![Development results for the SolCx serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-development.yml/badge.svg?branch=main)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-development.yml?query=branch%3Amain) |
 
-Stable results use the pinned [v3.2.0 release](https://github.com/underworldcode/underworld3/releases/tag/v3.2.0).
-
 SolCx measures how accurately the Stokes solver handles a sharp lateral
 viscosity jump. The two-dimensional nondimensional domain is the unit square.
 Viscosity is 1 for x < 0.5 and 10⁶ for x ≥ 0.5. The vertical body force is

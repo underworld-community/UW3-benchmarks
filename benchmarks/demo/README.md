@@ -7,8 +7,6 @@ Use this self-contained demo to run, test, and plot an Underworld3 benchmark. Th
 | [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [![Stable results for the Darcy demo serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-stable.yml/badge.svg?branch=main)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-stable.yml?query=branch%3Amain) |
 | [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [![Development results for the Darcy demo serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-development.yml/badge.svg?branch=main)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-development.yml?query=branch%3Amain) |
 
-Stable results use the pinned [v3.2.0 release](https://github.com/underworldcode/underworld3/releases/tag/v3.2.0).
-
 ## Run and test
 
 Choose an installation method for your Underworld3 version.
