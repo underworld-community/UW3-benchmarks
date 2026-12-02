@@ -57,6 +57,47 @@ Stable results use the pinned v3.2.0 release.
 
 See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
 
+## Contribute a new benchmark
+
+### 1. Fork the repository and get the demo
+
+Open [UW3-benchmarks on GitHub](https://github.com/gthyagi/UW3-benchmarks) and select **Fork** to create a copy in your account. Replace `YOUR_GITHUB_USERNAME` with your GitHub username and `my_benchmark` with a descriptive name using underscores between words. [GitHub’s forking guide](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo)
+
+```bash
+git clone https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
+cd UW3-benchmarks
+git switch -c add_my_benchmark
+mkdir benchmarks/my_benchmark
+git archive HEAD demo/ | tar -xf - --strip-components=1 -C benchmarks/my_benchmark
+```
+
+This copies the tracked demo files into your new case, including the example model, inputs, plotting code, and tests. If you prefer to download the files in your browser, open your fork and choose **Code → Download ZIP**. Extract it and open `demo/`. When you’re ready to submit, clone your fork, create the branch as above, and copy your finished folder to `benchmarks/my_benchmark/`. [GitHub’s download guide](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)
+
+### 2. Develop and test the case locally
+
+Activate the Underworld3 environment from [Getting Started](#getting-started). Use the [Darcy demo](demo/README.md) to learn the workflow, then replace the example scripts, inputs, plots, and assertions with those for your own case. Use paths relative to your case and update any demo commands or links in the copied README.
+
+- In the case `README.md`, explain what Underworld3 is reproducing, cite the original publication or reference solution, and document the model inputs, run and plot commands, and the expected results and tolerances.
+- Put the model in `benchmark_scripts/`, editable parameters in `model_inputs/`, and plotting code in `postprocessing/`. Add a meaningful numerical check in `tests/serial/test_NNNN_description.py`. If the case claims MPI support, add and run a `tests/parallel/ptest_NNNN_description.py` check. Otherwise, document parallel coverage in `tests/parallel/README.md`.
+- Run the model and generate the comparison figure using your documented commands. From the repository root, run `python -m pytest -q benchmarks/my_benchmark/tests/serial`. For an MPI test that launches its own ranks, pass its file path explicitly to pytest.
+- Keep generated figures, reports, PDFs, and model outputs local under `output/`. Track only `output/README.md` there. Keep `.h5` and `.hdf5` files out of Git and GitHub Actions artifacts.
+
+See the [benchmark guidelines](docs/developer/guides/benchmark-guidelines.md) for numerical test conventions and the [plotting guide](docs/developer/guides/uw-line-diagrams.md) for figures.
+
+### 3. Push your branch and open a pull request
+
+Add your case to the [benchmark catalog](#benchmark-catalog). Stage the case and catalog, then review the staged files. The `-f` command stages only `output/README.md`, which is inside an ignored output directory.
+
+```bash
+git add benchmarks/my_benchmark/ README.md
+git add -f benchmarks/my_benchmark/output/README.md
+git diff --cached --name-status
+git commit -m "Add my_benchmark benchmark"
+git push -u origin add_my_benchmark
+```
+
+On GitHub, open a pull request with `gthyagi/UW3-benchmarks:main` as the **base** and `YOUR_GITHUB_USERNAME/UW3-benchmarks:add_my_benchmark` as the **compare** branch. Include the reference, what you verified, the Underworld3 version, and the test commands and results. Check the PR’s **Checks** tab for the Stable pytest result. If a check fails, push the fix to the same branch to update the PR. First-time contributors may need a maintainer to approve the workflow run. [GitHub’s guide to pull requests from forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork)
+
 ## Developer Documentation
 
 Use the [contributor guide index](docs/developer/index.md) for case layout, reproducible plots, numerical test requirements, and review. The [repository TODO](TODO.md) tracks remaining migrations.
