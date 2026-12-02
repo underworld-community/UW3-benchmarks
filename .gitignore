@@ -6,7 +6,7 @@
 ### allow some file types in some dirs
 *.vtk
 *.h5
-!/Data/*.h5
+*.hdf5
 *.msh
 *.xdmf
 !/Data/*.xdmf
