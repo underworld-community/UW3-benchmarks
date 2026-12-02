@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from underworld3 import options
+from underworld3 import mpi, options
 
 
 def parse_options(params, figure_path, *, legacy=False):
@@ -36,4 +36,6 @@ def parse_options(params, figure_path, *, legacy=False):
         overrides.setdefault("uw_show_plot", True)
     for name, value in overrides.items():
         setattr(params, name, value)
+    if figure_path is not None and mpi.rank == 0:
+        figure_path.parent.mkdir(parents=True, exist_ok=True)
     return csv_path, figure_path

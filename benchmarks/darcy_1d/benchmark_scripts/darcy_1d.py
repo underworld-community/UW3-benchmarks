@@ -15,6 +15,13 @@ import numpy as np
 import sympy
 import underworld3 as uw
 
+script = globals().get("__file__")
+case_dir = Path(script).resolve().parents[1] if script else Path.cwd()
+if case_dir.name == "benchmark_scripts":
+    case_dir = case_dir.parent
+elif (case_dir / "benchmarks/darcy_1d").is_dir():
+    case_dir /= "benchmarks/darcy_1d"
+
 # %% [markdown]
 # ### Choose the benchmark inputs
 #
@@ -91,31 +98,18 @@ params = uw.Params(
     ),
 )
 
-# %% [markdown]
-# ### Create Output Directory
-
-# %%
-script = globals().get("__file__")
-case_dir = Path(script).resolve().parents[1] if script else Path.cwd()
-if case_dir.name == "benchmark_scripts":
-    case_dir = case_dir.parent
-elif (case_dir / "benchmarks/darcy_1d").is_dir():
-    case_dir /= "benchmarks/darcy_1d"
-
 figure_path = case_dir / "output/figures/darcy_profile.svg"
 csv_path = None
 if script and __name__ == "__main__":
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
 
-if figure_path is not None and uw.mpi.rank == 0:
-    output_dir = figure_path.parent
-    for directory in reversed((output_dir, *output_dir.parents)):
-        try:
-            os.mkdir(directory)
-        except FileExistsError:
-            if not directory.is_dir():
-                raise
+# %% [markdown]
+# ### Create Output Directory
+
+# %%
+dir_name = figure_path.parent if figure_path else None
+if uw.mpi.rank == 0 and dir_name is not None and not dir_name.exists(): os.mkdir(dir_name)
 
 # %% [markdown]
 # ### Create Mesh
