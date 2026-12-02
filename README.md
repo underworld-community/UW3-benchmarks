@@ -6,8 +6,8 @@ This repository collects benchmarks for Underworld3. The benchmarks compare mode
 
 Choose an installation method from the upstream Underworld3 guide for the version you plan to use.
 
-- **Stable** — [Latest stable release](https://github.com/underworldcode/underworld3/releases/latest) · [Installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
-- **Development** — [Installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
+- [Stable installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
+- [Development installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
 
 ### Run the Darcy flow demo
 
