@@ -23,7 +23,7 @@ The runner passes the computed profile directly to the plotting code and saves a
 | Folder | Contents |
 | --- | --- |
 | `benchmark_scripts/` | Benchmark runner |
-| `model_inputs/` | Editable model settings |
+| `model_inputs/` | Settings shared with the Darcy benchmark |
 | `postprocessing/` | Plotting code |
 | `tests/serial/` | Analytical pressure comparison and figure check |
 | `tests/parallel/` | Opt-in two-rank figure check |
@@ -33,4 +33,4 @@ To check figure generation on two ranks, run `python -m pytest -q demo/tests/par
 
 **Keep raw model output local.** Do not commit `.h5` or `.hdf5` files or upload them as GitHub Actions artifacts.
 
-To create your own benchmark, use this layout and follow the [benchmark guidelines](../docs/developer/guides/benchmark-guidelines.md).
+To create your own benchmark, [copy the demo and its inputs](../CONTRIBUTING.md#fork-the-repository-and-get-the-demo), then follow the [benchmark guidelines](../docs/developer/guides/benchmark-guidelines.md).

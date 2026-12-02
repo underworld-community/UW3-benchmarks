@@ -9,10 +9,12 @@ git clone https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
 cd UW3-benchmarks
 git switch -c add_my_benchmark
 mkdir benchmarks/my_benchmark
-git archive HEAD demo/ | tar -xf - --strip-components=1 -C benchmarks/my_benchmark
+git archive HEAD demo/ ':!demo/model_inputs/darcy.toml' | tar -xf - --strip-components=1 -C benchmarks/my_benchmark
+mkdir -p benchmarks/my_benchmark/model_inputs
+cp benchmarks/darcy_1d/model_inputs/darcy.toml benchmarks/my_benchmark/model_inputs/darcy.toml
 ```
 
-To start from a ZIP, choose **Code → Download ZIP** in your fork, then extract and adapt the `demo/` folder. When ready to submit, clone your fork, create a branch as above, and copy the finished case to `benchmarks/my_benchmark/`. [GitHub’s download guide](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)
+The demo links to the Darcy benchmark inputs. The commands above give your case its own editable copy. If you start with **Code → Download ZIP**, extract and copy `demo/`, remove `model_inputs/darcy.toml` from your copy, then copy in the file from `benchmarks/darcy_1d/model_inputs/` before editing. When ready to submit, clone your fork, create a branch as above, and copy the finished case to `benchmarks/my_benchmark/`. [GitHub’s download guide](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)
 
 ## Build and test the case
 

@@ -50,7 +50,7 @@ See [Running benchmarks](docs/advanced/running-benchmarks.md) for MPI, full-reso
 
 ## Contribute a new benchmark
 
-1. **Fork and copy the demo.** Clone your fork or download it as a ZIP, then copy `demo/` into `benchmarks/<benchmark_name>/`. Use underscores between words in the case name.
+1. **Fork and copy the demo.** Use the [contribution guide](CONTRIBUTING.md#fork-the-repository-and-get-the-demo) to create `benchmarks/<benchmark_name>/` with its own editable inputs. Use underscores between words in the case name.
 2. **Build and document the case.** Put the model in `benchmark_scripts/`, inputs in `model_inputs/`, and plotting code in `postprocessing/`. In the case README, explain what you are reproducing, cite the reference, and give the run commands, expected result, and tolerance.
 3. **Run the tests.** Add a numerical pytest in `tests/serial/`. Put MPI checks in `tests/parallel/` or document parallel coverage there. Keep generated figures, reports, and model outputs local. Track only `output/README.md` in the output folder and keep `.h5` and `.hdf5` files out of Git.
 4. **Submit the case.** Add it to the catalog, push your branch, and open a pull request. Fill in the checklist and look for the **Benchmark submission** job summary, which reports missing files and test failures together.
