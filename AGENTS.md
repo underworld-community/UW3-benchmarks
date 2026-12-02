@@ -12,7 +12,7 @@ Read [the benchmark guidelines](docs/developer/guides/benchmark-guidelines.md) b
 
 ## Benchmark notebook style
 
-- Follow the [Kramer annulus notebook script](https://github.com/gthyagi/UW3_Annulus_Spherical_Benchmarks/blob/main/benchmarks/annulus/ex_stokes_kramer.py) for Jupytext Percent formatting. Start Markdown cells with `# %% [markdown]`, use `# ##` for the benchmark title and `# ###` for stage headings, and start code cells with `# %%`. Keep explanatory text in the Markdown cells as Python comments. Omit generated Jupytext headers. Preserve the model code, the order of scientific steps, and any execution tags when converting existing cells.
+- Use Jupytext Percent formatting for benchmark scripts. Start Markdown cells with `# %% [markdown]`, use `# ##` for the benchmark title and `# ###` for stage headings, and start code cells with `# %%`. Keep explanatory text in the Markdown cells as Python comments. Omit generated Jupytext headers. Preserve the model code, the order of scientific steps, and any execution tags when converting existing cells.
 
   ```python
   # %% [markdown]
