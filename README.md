@@ -22,7 +22,7 @@ For the container alternative, build the repository image with `docker build -t 
 
 ### Benchmark catalog
 
-**Migrated** cases have a case directory and numerical pytest checks. **Partial** means a verification variant passed and the named scientific comparison is still pending. See each case README for tested configurations. **Pending** cases link to the original scripts and have no v3.2.0 validation claim. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
+**Migrated** cases have a case directory and numerical pytest checks. **Partial** means a verification variant passed and the named scientific comparison is still pending. See each case README for tested configurations. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
 
 | Physics | Benchmark | Geometry | Reference or comparison | Status |
 | --- | --- | --- | --- | --- |
@@ -34,17 +34,17 @@ For the container alternative, build the repository image with `docker build -t 
 | Thermal convection | [Blankenbach SLCN convection](benchmarks/blankenbach-convection/) | Cartesian | Conductive equilibrium; published Nusselt number and velocity | Partial |
 | Thermal convection | [King TALA convection](benchmarks/king-compressible-convection/) | Cartesian | Conductive equilibrium; published convection diagnostics | Partial |
 | Thermal convection | [King EBA variant](benchmarks/king-compressible-convection/) | Cartesian | Conductive equilibrium; published convection diagnostics | Partial |
-| Thermal convection | [King TALA alternate script](WIP/Cartesian/Ex_Convection_TALA_benchmark.py) | Cartesian | Entry point to the shared King TALA case | Partial |
+| Thermal convection | [King TALA alternate script](benchmarks/king-compressible-convection/) | Cartesian | Entry point to the shared King TALA case | Partial |
 | Thermal convection | [Bunge annulus convection](benchmarks/bunge-annulus-convection/) | Annulus | Analytical conduction; Bunge-inspired convection | Partial |
-| Thermal convection | [Free-slip boundary experiment](WIP/Annulus/Ex_Convection_FS_Boundary.py) | Annulus | Convection and boundary diagnostics; reference to establish | Experimental |
+| Thermal convection | [Free-slip boundary experiment](benchmarks/annulus-free-slip/) | Annulus | Fixed-wall verification; moving surface unresolved | Experimental |
 | Stokes flow | [SolCx](benchmarks/solcx/) | Cartesian | Analytical SolCx velocity and pressure | Migrated |
 | Stokes flow | [Stokes sinker](benchmarks/stokes-sinker/) | Cartesian | Independent bounded-domain, equal-viscosity sinking speed | Migrated; original-contrast reference pending |
 | Stokes flow | [Sinking block](benchmarks/sinking-block/) | Cartesian | Independent Fourier reference for legacy and ASPECT geometry | Migrated; direct ASPECT run pending |
 | Ice flow | [Ice sheet experiment B](benchmarks/ismip-hom-b/) | Cartesian | Analytical flat-slab flow; Sachau et al. Experiment B | Partial |
-| Deformation | [Slab detachment](Working/Cartesian/Ex_NL_Viscous_slabDetachment.py) | Cartesian | Schmalholz and Glerum et al.; neck width over time | Pending |
+| Deformation | [Slab detachment](benchmarks/slab-detachment/) | Cartesian | Initial width, symmetry, and first-step thinning; published curve pending | Partial |
 | Deformation | [Spiegelman notch localization](benchmarks/spiegelman-notch/) | Cartesian; Gmsh | Linear initialization; published strain localization | Partial |
 | Deformation | [Viscoplastic brick](benchmarks/viscoplastic-brick/) | Cartesian | Analytical linear flux balance; published shear-band angle | Partial |
-| Deformation | [Thrust wedge](WIP/Cartesian/Ex_thrustWedge.py) | Cartesian | UWGeodynamics tutorial; quantitative reference to establish | Experimental |
+| Deformation | [Thrust wedge](benchmarks/thrust-wedge/) | Cartesian | Archived UWGeodynamics tutorial variant; yield law and reference unresolved | Experimental |
 
 ## Advanced Usage
 

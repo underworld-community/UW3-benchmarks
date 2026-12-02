@@ -18,10 +18,6 @@
 
 ### ignore certain dirs
 *ipynb_checkpoints*
-Working/Cartesian/*/*
-WIP/Cartesian/*
-
-
 
 # Python and generated benchmark output
 __pycache__/
@@ -39,3 +35,14 @@ blankenbach.svg
 king-tala.csv
 king-eba.csv
 king-convection.svg
+hot-pipe-profile.csv
+hot-pipe-profile.svg
+rotating-cone.csv
+rotating-cone.svg
+bunge-annulus.csv
+bunge-annulus-history.svg
+annulus-free-slip.csv
+annulus-free-slip.svg
+notch-profile.svg
+brick-plot.svg
+slab-neck.svg
