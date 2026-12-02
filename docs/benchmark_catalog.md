@@ -1,5 +1,7 @@
 # Benchmark catalog
 
+See the [live test badges and workflow reports](../README.md#test-results) for the latest Stable and Development serial suites. Each run summary lists pytest results per case.
+
 **Migrated** cases have a case directory and numerical pytest checks. **Partial** means a verification variant passed and the named scientific comparison is still pending. See each case README for tested configurations. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
 
 | Physics | Benchmark | Geometry | Reference or comparison | Status |

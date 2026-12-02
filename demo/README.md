@@ -2,10 +2,10 @@
 
 Use this demo to learn how to run, test, and plot an Underworld3 benchmark. It checks pressure and vertical flux in two layers with different permeabilities against an analytical solution. See the [Darcy benchmark](../benchmarks/darcy_1d/README.md) for the model setup, reference, and test tolerances.
 
-| Underworld3 branch | Pytest |
+| Underworld3 branch | Serial pytest |
 | --- | --- |
-| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [Stable results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/darcy-stable.yml) |
-| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [Development results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/darcy-development.yml) |
+| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [![Stable results for the Darcy demo serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-stable.yml/badge.svg?branch=main&event=push)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-stable.yml?query=branch%3Amain) |
+| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [![Development results for the Darcy demo serial pytest](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-development.yml/badge.svg?branch=main)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/demo-development.yml?query=branch%3Amain) |
 
 Stable results use the pinned [v3.2.0 release](https://github.com/underworldcode/underworld3/releases/tag/v3.2.0).
 

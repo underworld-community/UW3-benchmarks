@@ -1,4 +1,4 @@
-name: Migrated benchmark suite Development
+name: Benchmark suite Development
 
 on:
   schedule:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   development:
-    name: Migrated suite Development
+    name: Suite Development
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
       benchmark: suite

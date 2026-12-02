@@ -26,12 +26,12 @@ Browse the [benchmark catalog](docs/benchmark_catalog.md) to find cases by physi
 
 ## Test Results
 
-| Underworld3 branch | Pytest |
+| Underworld3 branch | Serial pytest |
 | --- | --- |
-| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [Stable results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml) |
-| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [Development results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml) |
+| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [![Stable results for the full serial suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml/badge.svg?branch=main&event=push)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml?query=branch%3Amain) |
+| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [![Development results for the full serial suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml/badge.svg?branch=main)](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml?query=branch%3Amain) |
 
-Stable CI uses a pinned release for reproducibility. Development CI follows the upstream development branch. Each job summary records the exact Underworld3 revision. Run the serial suite from the repository root.
+The badges show the full serial suite on the benchmark repository's default branch, including the demo. Open a workflow run for per-case results and skip reasons. Stable CI uses a pinned release for reproducibility. Development CI follows the upstream development branch. Each job summary records the exact Underworld3 revision. Run the serial suite from the repository root.
 
 ```bash
 python -m pytest -q benchmarks demo

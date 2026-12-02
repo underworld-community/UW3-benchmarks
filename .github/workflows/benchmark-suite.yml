@@ -1,7 +1,15 @@
-name: Migrated benchmark suite
+name: Benchmark suite Stable
 
 on:
   pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/**'
+      - 'demo/**'
+      - 'pytest.ini'
+      - '.github/workflows/benchmark-suite.yml'
+      - '.github/workflows/benchmark-pytest.yml'
   workflow_dispatch:
 
 permissions:
@@ -13,7 +21,7 @@ concurrency:
 
 jobs:
   stable:
-    name: Migrated suite Stable
+    name: Suite Stable
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
       benchmark: suite

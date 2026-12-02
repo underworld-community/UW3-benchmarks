@@ -1,0 +1,25 @@
+name: Darcy demo Stable
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'demo/**'
+      - 'benchmarks/darcy_1d/**'
+      - 'pytest.ini'
+      - '.github/workflows/demo-stable.yml'
+      - '.github/workflows/benchmark-pytest.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    uses: ./.github/workflows/benchmark-pytest.yml
+    with:
+      benchmark: demo

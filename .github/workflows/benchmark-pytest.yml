@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       benchmark:
-        description: Case directory, suite, mpi-pilot, or submission for a pull request's new benchmarks
+        description: Case directory, demo, suite, mpi-pilot, or submission for a pull request's new benchmarks
         required: true
         type: string
       upstream-ref:
@@ -46,7 +46,7 @@ jobs:
           BENCHMARK: ${{ inputs.benchmark }}
           REQUESTED_REF: ${{ inputs.upstream-ref }}
         run: |
-          if [[ "$BENCHMARK" != suite && "$BENCHMARK" != mpi-pilot && "$BENCHMARK" != submission ]] &&
+          if [[ "$BENCHMARK" != suite && "$BENCHMARK" != demo && "$BENCHMARK" != mpi-pilot && "$BENCHMARK" != submission ]] &&
              [[ ! "$BENCHMARK" =~ ^[a-z0-9][a-z0-9_-]*$ || ! -d "benchmarks/$BENCHMARK" ]]; then
             echo 'Benchmark directory is invalid or missing.' >&2
             exit 1
@@ -119,6 +119,8 @@ jobs:
         run: |
           if [[ "$BENCHMARK" == suite ]]; then
             targets=("$GITHUB_WORKSPACE/benchmarks" "$GITHUB_WORKSPACE/demo")
+          elif [[ "$BENCHMARK" == demo ]]; then
+            targets=("$GITHUB_WORKSPACE/demo/tests/serial")
           elif [[ "$BENCHMARK" == mpi-pilot ]]; then
             targets=("$GITHUB_WORKSPACE/tests/parallel/mpi_checks.py")
           else
