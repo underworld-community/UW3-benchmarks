@@ -1,0 +1,56 @@
+name: Sinking-block ASPECT comparison
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ASPECT_IMAGE: ghcr.io/geodynamics/aspect@sha256:dab9d2aaed59782cc9e5b12a10a04c5f65f15c04db7764a2d2a4aa938910892a
+    steps:
+      - name: Check out the benchmark
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Run the ASPECT release image
+        shell: bash
+        run: |
+          report_dir="$RUNNER_TEMP/sinking-block-aspect"
+          mkdir -p "$report_dir"
+          echo "Image: $ASPECT_IMAGE" | tee "$report_dir/run.log"
+          docker run --rm --network none \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/benchmarks/sinking-block/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
+            "$ASPECT_IMAGE" bash /tmp/aspect_compare.sh 2>&1 | tee -a "$report_dir/run.log"
+
+      - name: Report the comparison
+        if: always()
+        shell: bash
+        run: |
+          report_dir="$RUNNER_TEMP/sinking-block-aspect"
+          if [[ -f "$report_dir/run.log" ]]; then
+            sed -n 's/^ASPECT_RESULT,//p' "$report_dir/run.log" > "$report_dir/metrics.csv"
+            {
+              echo '### ASPECT sinking-block center velocity'
+              echo
+              echo 'The log records the ASPECT binary version and packaged source commit.'
+              echo
+              echo '```csv'
+              cat "$report_dir/metrics.csv"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: sinking-block-aspect
+          path: ${{ runner.temp }}/sinking-block-aspect/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,5 +1,7 @@
 # SolCx Stokes benchmark
 
+CI reports: [Stable](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-stable.yml) · [Development](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-development.yml)
+
 SolCx measures how accurately the Stokes solver handles a sharp lateral
 viscosity jump. The two-dimensional nondimensional domain is the unit square.
 Viscosity is 1 for x < 0.5 and 10⁶ for x ≥ 0.5. The vertical body force is

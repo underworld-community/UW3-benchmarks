@@ -68,14 +68,32 @@ multiples of 10 for an aligned legacy refinement sequence.
 
 ## Reproduce the ASPECT comparison
 
-A direct ASPECT run is pending. To generate a matching ASPECT result,
-start from the [ASPECT v3.1.0 sinking-block input](https://github.com/geodynamics/aspect/blob/v3.1.0/benchmarks/sinking_block/sinking_block.prm)
-with the benchmark plugin built as described in the
-[ASPECT case documentation](https://github.com/geodynamics/aspect/tree/v3.1.0/benchmarks/sinking_block).
-Set `eta2 = 1e21` and `rho2 = 3232`, retain `method = 0`, and add the
-`point values` postprocessor with evaluation point `256e3,384e3`, as in
-[the shared input](https://github.com/geodynamics/aspect/blob/v3.1.0/benchmarks/sinking_block/blank.prm).
-At global refinement 5, compare the magnitude of the vertical component in
-`point_values.txt` with the 32-cell Underworld3 result and the Fourier
-reference. The two codes use different finite-element degrees, so repeat
-at higher resolution before interpreting discrepancies.
+A direct ASPECT result is pending. Run **Sinking-block ASPECT comparison**
+from the GitHub Actions tab. This manual workflow runs the official
+`ghcr.io/geodynamics/aspect` image by digest and records the packaged binary
+version and source commit in its log. The image build clones ASPECT during
+the image build, so the image tag alone does not identify the source commit.
+The workflow compiles the benchmark plugin from the source bundled with the
+binary. [ASPECT image build](https://github.com/geodynamics/aspect/blob/v3.1.0/contrib/docker/docker/Dockerfile)
+
+The script extends the packaged
+[shared benchmark input](https://github.com/geodynamics/aspect/blob/v3.1.0/benchmarks/sinking_block/blank.prm)
+with `eta1 = eta2 = 1e21`, `rho1 = 3200`, `rho2 = 3232`, `method = 0`,
+and global refinement levels 5 and 6 (32 and 64 cells per side). It measures
+signed vertical velocity at `(256e3, 384e3)` m at time zero in m/s. Both
+values must be negative and within 1% of the independently computed Fourier
+velocity above. The 1% bound is an initial cross-code check that allows for
+the different finite-element degrees between the ASPECT and Underworld3
+models. Check the reported refinement results before interpreting a small
+difference between the codes. The workflow posts both measurements and
+stores the CSV and full log as an artifact.
+
+To run the same comparison locally, use a working Docker installation with
+Linux amd64 support and several GB of free space for the image and build:
+
+```bash
+image=ghcr.io/geodynamics/aspect@sha256:dab9d2aaed59782cc9e5b12a10a04c5f65f15c04db7764a2d2a4aa938910892a
+docker run --rm --platform linux/amd64 --network none \
+  --mount "type=bind,source=$(pwd)/benchmarks/sinking-block/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
+  "$image" bash /tmp/aspect_compare.sh
+```

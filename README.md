@@ -48,7 +48,7 @@ For the container alternative, build the repository image with `docker build -t 
 
 ## Advanced Usage
 
-See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
+See the [Stable suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml) and [Development suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml) on GitHub for CI results. See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
 
 ## Developer Documentation
 

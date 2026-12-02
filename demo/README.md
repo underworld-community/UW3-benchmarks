@@ -1,5 +1,7 @@
 # Getting Started: build a benchmark
 
+CI reports: [Stable](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/darcy-stable.yml) · [Development](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/darcy-development.yml)
+
 This demo verifies **steady Darcy flow through two horizontal layers** in Underworld3. It checks how a four-order jump in permeability changes the pressure gradient while the vertical flux stays constant. Pressure is fixed at the top and bottom, the side walls are impermeable, and the default case has zero gravity. The domain, permeability values, and pressure drop define a repository verification case. They are not a claim to reproduce a particular published experiment.
 
 The comparison uses the analytical two-layer solution shipped with Underworld3. Pressure is piecewise linear and continuous at the interface. The numerical pressure profile and interior vertical flux are the observables. See the [full case and source references](../benchmarks/darcy-1d/README.md), the [analytical derivation in Underworld3](https://github.com/underworldcode/underworld3/blob/v3.2.0/src/underworld3/analytic/transport.py), and the [related upstream regression case](https://github.com/underworldcode/underworld3/blob/v3.2.0/tests/test_1004_DarcyCartesian.py).
