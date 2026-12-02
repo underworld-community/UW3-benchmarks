@@ -10,7 +10,7 @@ Activate the [Underworld3 environment](../README.md#getting-started), then run t
 
 ```bash
 python demo/benchmark_scripts/run_darcy.py --inputs demo/model-inputs/darcy.toml
-python -m pytest -q demo/tests
+python -m pytest -q demo/tests/serial
 ```
 
 The runner passes the computed profile directly to the plotting code and saves a comparison figure in `demo/output/figures/`.
@@ -20,8 +20,11 @@ The runner passes the computed profile directly to the plotting code and saves a
 | `benchmark_scripts/` | Benchmark runner |
 | `model-inputs/` | Editable model settings |
 | `postprocessing/` | Plotting code |
-| `tests/` | Analytical pressure comparison and figure check |
+| `tests/serial/` | Analytical pressure comparison and figure check |
+| `tests/parallel/` | Opt-in two-rank figure check |
 | `output/` | Local figures and reports, including PDFs |
+
+To check figure generation on two ranks, run `python -m pytest -q demo/tests/parallel/demo_mpi_checks.py` in the same environment. The test launches `mpiexec` itself and writes to a temporary directory.
 
 **Keep raw model output local.** Do not commit `.h5` or `.hdf5` files or upload them as GitHub Actions artifacts.
 

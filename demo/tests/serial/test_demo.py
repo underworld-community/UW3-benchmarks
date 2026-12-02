@@ -10,7 +10,7 @@ def test_demo_matches_analytical_pressure_and_generates_figure(tmp_path, monkeyp
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MPLBACKEND", "Agg")
 
-    demo = Path(__file__).resolve().parents[1]
+    demo = Path(__file__).resolve().parents[2]
     runner = run_path(str(demo / "benchmark_scripts" / "run_darcy.py"))
     inputs = runner["read_inputs"](demo / "model-inputs" / "darcy.toml")
     figure = tmp_path / "figures" / "darcy.svg"
