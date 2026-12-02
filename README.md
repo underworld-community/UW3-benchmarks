@@ -9,6 +9,21 @@ Choose an installation method from the upstream Underworld3 guide for the versio
 - [Stable installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
 - [Development installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
 
+### Get the benchmark files
+
+For a new checkout, clone the benchmark repository.
+
+```bash
+git clone https://github.com/gthyagi/UW3-benchmarks.git
+cd UW3-benchmarks
+```
+
+To update an existing checkout, run this from the repository root while on its default branch.
+
+```bash
+git pull --ff-only
+```
+
 ### Run the Darcy flow demo
 
 The demo models flow through two layers with different permeabilities. It plots the computed pressure profile against the analytical solution and uses pytest to check the comparison. With Underworld3 available in your environment, run these commands from the benchmark repository root.
@@ -23,6 +38,24 @@ The first command writes a comparison figure to `demo/output/figures/`. The [dem
 ## Benchmark catalog
 
 Browse the [benchmark catalog](docs/benchmark_catalog.md) to find cases by physics, geometry, and reference. The catalog also records which comparisons have been verified and which are still in progress. Each case README is the starting point for its inputs, run commands, and expected results.
+
+### Reproduce a benchmark
+
+With Underworld3 available in your environment, follow the commands in the case README. For example, run the transient diffusion model, regenerate its comparison figure, and test that case from the repository root. [Diffusion case README](benchmarks/diffusion/README.md)
+
+```bash
+case_dir=benchmarks/diffusion
+python "$case_dir/benchmark_scripts/diffusion_model.py" --resolution 20 --output "$case_dir/output/diffusion-profile.csv"
+python "$case_dir/postprocessing/plot_diffusion.py" "$case_dir/output/diffusion-profile.csv" --output "$case_dir/output/diffusion-profile.svg"
+python -m pytest -q "$case_dir/tests/serial"
+```
+
+To reproduce a recorded run, use the benchmark commit and Underworld3 revision listed in its results. In a clean benchmark checkout, replace `BENCHMARK_COMMIT` with the recorded commit SHA.
+
+```bash
+git switch --detach BENCHMARK_COMMIT
+git rev-parse HEAD
+```
 
 ## Test Results
 
