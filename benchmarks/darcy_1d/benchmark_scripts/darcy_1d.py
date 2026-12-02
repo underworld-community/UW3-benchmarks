@@ -14,6 +14,13 @@ import numpy as np
 import sympy
 import underworld3 as uw
 
+script = globals().get("__file__")
+case_dir = Path(script).resolve().parents[1] if script else Path.cwd()
+if case_dir.name == "benchmark_scripts":
+    case_dir = case_dir.parent
+elif (case_dir / "benchmarks/darcy_1d").is_dir():
+    case_dir /= "benchmarks/darcy_1d"
+
 # %% [markdown]
 # ### Choose the benchmark inputs
 #
@@ -90,18 +97,18 @@ params = uw.Params(
     ),
 )
 
-# %%
-script = globals().get("__file__")
-case_dir = Path(script).resolve().parents[1] if script else Path.cwd()
-if case_dir.name == "benchmark_scripts":
-    case_dir = case_dir.parent
-elif (case_dir / "benchmarks/darcy_1d").is_dir():
-    case_dir /= "benchmarks/darcy_1d"
-figure_path, csv_path = case_dir / "output/figures/darcy_profile.svg", None
-
+figure_path = case_dir / "output/figures/darcy_profile.svg"
+csv_path = None
 if script and __name__ == "__main__":
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
+
+# %% [markdown]
+# ### Create Output Directory
+
+# %%
+if figure_path is not None and uw.mpi.rank == 0:
+    figure_path.parent.mkdir(parents=True, exist_ok=True)
 
 # %% [markdown]
 # ### Create Mesh
@@ -272,7 +279,6 @@ if uw.mpi.rank == 0:
 # %%
 if uw.mpi.rank == 0 and figure_path is not None:
     plot_profile = run_path(str(case_dir / "postprocessing" / "plot_darcy_1d.py"))["plot_profile"]
-    figure_path.parent.mkdir(parents=True, exist_ok=True)
     plot_profile(profile, figure_path, interface=params.uw_interface)
 
 # %%
