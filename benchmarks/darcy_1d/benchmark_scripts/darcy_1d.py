@@ -32,7 +32,7 @@
 # __file__ = str(notebook_path)
 # -
 
-# ## Choose the benchmark inputs
+# ## Imports
 
 # +
 """Pressure-driven Darcy flow through two horizontal layers."""
@@ -41,7 +41,6 @@ import argparse
 import math
 from pathlib import Path
 from runpy import run_path
-import tomllib
 
 import numpy as np
 import sympy
@@ -49,32 +48,26 @@ import underworld3 as uw
 
 
 CASE = Path(__file__).resolve().parents[1]
+# -
+
+# ## Choose the benchmark inputs
+#
+# Resolution is elements per side for quads or inverse target cell size for
+# triangles. Zero gravity isolates pressure-driven flow.
+
+# +
+RESOLUTION = 20
+MESH_TYPE = "simplex"
+GRAVITY = 0.0
 BOTTOM, TOP = -1.0, 0.0
 INTERFACE, PRESSURE_DROP = -0.25, 0.5
 K_LOWER, K_UPPER = 1e-4, 1.0
-
-
-def read_inputs(path):
-    """Read the editable model settings from TOML."""
-    with path.open("rb") as stream:
-        settings = tomllib.load(stream)
-    if settings.keys() != {"resolution", "mesh_type", "gravity"}:
-        raise ValueError("Set resolution, mesh_type, and gravity in the TOML file.")
-    if type(settings["resolution"]) is not int or settings["resolution"] < 4:
-        raise ValueError("resolution must be an integer of at least 4.")
-    if settings["mesh_type"] not in ("simplex", "quad"):
-        raise ValueError("mesh_type must be 'simplex' or 'quad'.")
-    gravity = settings["gravity"]
-    if type(gravity) not in (int, float) or not math.isfinite(gravity):
-        raise ValueError("gravity must be a finite number.")
-    return settings
 # -
 
 # Choose `piecewise` to set permeability by position or `swarm` to carry the
-# two permeability values on particles. Edit the mesh and gravity in the TOML.
+# two permeability values on particles.
 
 # + tags=["active-ipynb"]
-# settings = read_inputs(CASE / "model_inputs" / "darcy.toml")
 # permeability_field = "piecewise"
 # -
 
@@ -99,7 +92,7 @@ def setup_mesh(resolution, mesh_type):
 # -
 
 # + tags=["active-ipynb"]
-# mesh, pressure, velocity = setup_mesh(settings["resolution"], settings["mesh_type"])
+# mesh, pressure, velocity = setup_mesh(RESOLUTION, MESH_TYPE)
 # mesh
 # -
 
@@ -147,7 +140,7 @@ def setup_darcy(mesh, pressure, velocity, permeability, gravity):
 # -
 
 # + tags=["active-ipynb"]
-# darcy = setup_darcy(mesh, pressure, velocity, permeability, settings["gravity"])
+# darcy = setup_darcy(mesh, pressure, velocity, permeability, GRAVITY)
 # -
 
 # ## Solve
@@ -170,7 +163,7 @@ def analytical_reference(mesh, gravity):
 # -
 
 # + tags=["active-ipynb"]
-# reference = analytical_reference(mesh, settings["gravity"])
+# reference = analytical_reference(mesh, GRAVITY)
 # print(f"Analytical vertical flux: {float(reference.flux):.6g}")
 # -
 
@@ -214,7 +207,7 @@ def sample_profile(pressure, velocity, reference):
 # ## Command-line entry point
 
 # + tags=["active-py"]
-def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex", gravity=0.0):
+def solve(resolution=RESOLUTION, *, permeability_field="piecewise", mesh_type=MESH_TYPE, gravity=GRAVITY):
     """Run the notebook stages and return the centerline comparison."""
     mesh, pressure, velocity = setup_mesh(resolution, mesh_type)
     reference = analytical_reference(mesh, gravity)
@@ -226,28 +219,22 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
 
 def main(*, legacy=False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "darcy.toml")
-    parser.add_argument("--resolution", type=int, help="Elements per side or inverse cell size")
-    parser.add_argument("--mesh", choices=("simplex", "quad"))
+    parser.add_argument("--resolution", type=int, default=RESOLUTION,
+                        help="Elements per side or inverse cell size")
+    parser.add_argument("--mesh", choices=("simplex", "quad"), default=MESH_TYPE)
     parser.add_argument("--permeability", default="piecewise", choices=("piecewise", "swarm"))
-    parser.add_argument("--gravity", type=float, help="Gravity term in the Darcy flux law")
+    parser.add_argument("--gravity", type=float, default=GRAVITY, help="Gravity term in the Darcy flux law")
     parser.add_argument("--output", default=Path("darcy-profile.csv") if legacy else None,
                         type=Path, help="Optional CSV export")
     parser.add_argument("--figure", type=Path, default=None if legacy else
                         CASE / "output" / "figures" / "darcy_profile.svg")
     args = parser.parse_args()
-    try:
-        settings = read_inputs(args.inputs) if args.inputs else {}
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
-    for key, value in (("resolution", args.resolution), ("mesh_type", args.mesh), ("gravity", args.gravity)):
-        if value is not None:
-            settings[key] = value
-    if settings.get("resolution", 20) < 4:
+    if args.resolution < 4:
         parser.error("--resolution must be at least 4")
-    if not math.isfinite(settings.get("gravity", 0.0)):
+    if not math.isfinite(args.gravity):
         parser.error("--gravity must be finite")
-    data = solve(**settings, permeability_field=args.permeability)
+    data = solve(args.resolution, permeability_field=args.permeability,
+                 mesh_type=args.mesh, gravity=args.gravity)
     if uw.mpi.rank == 0:
         print(f"Maximum pressure error: {np.max(np.abs(data[:, 1] - data[:, 2])):.6g}")
         if args.output:

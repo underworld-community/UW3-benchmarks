@@ -14,11 +14,13 @@ The nondimensional domain is ([-1,0]^2). Pressure is 0.5 at the bottom and zero 
 From the repository root in the supported Underworld3 environment:
 
 ```sh
-python benchmarks/darcy_1d/benchmark_scripts/darcy_1d.py --inputs benchmarks/darcy_1d/model_inputs/darcy.toml
+python benchmarks/darcy_1d/benchmark_scripts/darcy_1d.py
 python -m pytest -q benchmarks/darcy_1d/tests/serial
 ```
 
-Edit `model_inputs/darcy.toml` to set the mesh type, resolution, and gravity.
+Edit the notebook's **Choose the benchmark inputs** cell to change the mesh
+type, resolution, and gravity. From the command line, use `--mesh`,
+`--resolution`, and `--gravity`. This case requires no input datasets.
 The runner passes the profile in memory to `postprocessing/` and saves the
 comparison SVG in `output/figures/`. Use `output/reports/` for local reports
 and PDFs. Generated files stay local. Do not commit or upload HDF5 output.
