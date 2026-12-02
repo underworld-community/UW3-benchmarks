@@ -1,6 +1,6 @@
 # Running benchmarks
 
-Start with the [pinned installation](../../README.md#getting-started) and run your commands from the benchmark repository root in the activated environment. Use the case README for input options, validated configurations, and reference tolerances. During migration, the [catalog](../../README.md#benchmark-catalog) identifies scripts awaiting a v3.2.0 check.
+Start with the [pinned installation](../../README.md#getting-started) and run your commands from the benchmark repository root in the activated environment. Use the case README for input options, validated configurations, and reference tolerances. During migration, the [catalog](../benchmark_catalog.md) identifies scripts awaiting a v3.2.0 check.
 
 ## Fast checks and full runs
 

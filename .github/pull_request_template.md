@@ -6,7 +6,7 @@ Describe the change and how you verified it.
 
 Complete this section when adding a benchmark directory.
 
-- [ ] I used `benchmarks/<benchmark_name>/`, with underscores between words in directory and Python file names, and added the case to the README catalog.
+- [ ] I used `benchmarks/<benchmark_name>/`, with underscores between words in directory and Python file names, and added the case to the benchmark catalog linked from the README.
 - [ ] The case README explains what Underworld3 reproduces, cites the original publication or reference solution, and documents the inputs and commands to run, test, and plot the case.
 - [ ] I documented the numerical metrics, reference values, units, and reasons for the test tolerances.
 - [ ] `tests/serial/` includes a `test_NNNN_description.py` numerical check that passes on Stable Underworld3. I listed the version, commands, and results in this PR.

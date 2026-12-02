@@ -23,7 +23,7 @@ Use `test_NNNN_description.py` for serial tests and `ptest_NNNN_description.py` 
 1. Check the published setup before changing model assumptions. Verify that the numerical measurement matches its definition in the reference. For example, the ASPECT sinking-block reference reports the vertical speed at the block center after one step. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 2. Run the fast test with the pinned Underworld3 release and regenerate the comparison figure. If the case claims MPI support, compare the documented parallel configuration with serial results.
 3. Record the benchmark commit, Underworld3 revision, commands, resolution, rank count, observed errors, and remaining checks. Explain changes to a reference value or tolerance with scientific evidence.
-4. Update the [root catalog](../../../README.md#benchmark-catalog). Use experimental status for cases with unresolved scientific questions or without an agreed reference.
+4. Update the [benchmark catalog](../../benchmark_catalog.md). Use experimental status for cases with unresolved scientific questions or without an agreed reference.
 
 ## Continuous integration
 
