@@ -18,7 +18,12 @@ The demo links to the Darcy benchmark inputs. The commands above give your case 
 
 ## Build and test the case
 
-1. Set up and activate the [latest stable Underworld3 release](docs/advanced/running-benchmarks.md#latest-stable-release). Replace the demo model, inputs, plots, and tests with your case. The demo runner and plotting script both reference `benchmarks/darcy_1d/`. Update those references and the case README.
+Choose an installation method for your Underworld3 version.
+
+- [Stable installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
+- [Development installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
+
+1. Activate your Underworld3 environment and replace the demo model, inputs, plots, and tests with your case. The demo runner and plotting script both reference `benchmarks/darcy_1d/`. Update those references and the case README.
 2. Follow the [benchmark guidelines](docs/developer/guides/benchmark-guidelines.md) for the folder layout, reference publication, numerical tolerances, and tests. Run the model and generate the comparison figure using your documented commands.
 3. From the repository root, run `python -m pytest -q benchmarks/my_benchmark/tests/serial`. If you provide an MPI test, pass its `ptest_*.py` file explicitly to pytest. Otherwise, explain parallel coverage in `tests/parallel/README.md`.
 4. Keep generated figures, reports, and data local. Track only `output/README.md` inside `output/`. Keep `.h5` and `.hdf5` files out of Git and GitHub Actions artifacts.
