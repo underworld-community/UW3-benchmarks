@@ -15,13 +15,6 @@ import numpy as np
 import sympy
 import underworld3 as uw
 
-script = globals().get("__file__")
-case_dir = Path(script).resolve().parents[1] if script else Path.cwd()
-if case_dir.name == "benchmark_scripts":
-    case_dir = case_dir.parent
-elif (case_dir / "benchmarks/darcy_1d").is_dir():
-    case_dir /= "benchmarks/darcy_1d"
-
 # %% [markdown]
 # ### Choose the benchmark inputs
 #
@@ -98,9 +91,12 @@ params = uw.Params(
     ),
 )
 
-figure_path = case_dir / "output/figures/darcy_profile.svg"
+from_cli = __name__ == "__main__" and "__file__" in globals()
+case_dir = Path(__file__).resolve().parents[1] if from_cli else Path("..")
+output_dir = case_dir / "output"
+figure_path = output_dir / "figures/darcy_profile.svg"
 csv_path = None
-if script and __name__ == "__main__":
+if from_cli:
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
 

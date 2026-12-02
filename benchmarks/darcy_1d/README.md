@@ -18,7 +18,8 @@ python benchmarks/darcy_1d/benchmark_scripts/darcy_1d.py
 python -m pytest -q benchmarks/darcy_1d/tests/serial
 ```
 
-Edit the notebook's **Choose the benchmark inputs** cell to change the mesh
+Set the notebook's working directory to `benchmark_scripts/`. It saves
+figures in `../output/figures/`. Edit **Choose the benchmark inputs** to change the mesh
 type, resolution, and gravity through `uw.Params`. From the command line,
 use PETSc-style options such as `-uw_mesh quad -uw_resolution 20 -uw_gravity 1`
 or the existing `--mesh`, `--resolution`, and `--gravity` flags.
