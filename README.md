@@ -4,23 +4,14 @@ This repository collects benchmarks for Underworld3. The benchmarks compare mode
 
 ## Getting Started
 
-Clone or download this repository, then choose an Underworld3 version for your separate checkout.
+Choose an installation method from the upstream Underworld3 guide for the version you plan to use.
 
-- **[Latest stable release](https://github.com/underworldcode/underworld3/releases/latest)** is the recommended starting point for running or developing a benchmark.
-- **[`development` branch](https://github.com/underworldcode/underworld3/tree/development)** is for checking how a benchmark works with upcoming changes.
-
-Follow the [Underworld3 setup guide](docs/advanced/running-benchmarks.md#install-underworld3) to get the release or branch you chose. From that checkout, set up the Pixi environment.
-
-```bash
-./uw setup
-pixi shell -e runtime
-```
-
-Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to your UW3-benchmarks checkout.
+- **Stable** — [Latest stable release](https://github.com/underworldcode/underworld3/releases/latest) · [Installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
+- **Development** — [Installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
 
 ### Run the Darcy flow demo
 
-The demo models flow through two layers with different permeabilities. It plots the computed pressure profile against the analytical solution and uses pytest to check the comparison.
+The demo models flow through two layers with different permeabilities. It plots the computed pressure profile against the analytical solution and uses pytest to check the comparison. With Underworld3 available in your environment, run these commands from the benchmark repository root.
 
 ```bash
 python demo/benchmark_scripts/run_darcy.py --inputs demo/model_inputs/darcy.toml
