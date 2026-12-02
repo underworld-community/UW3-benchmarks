@@ -219,12 +219,6 @@ if uw.mpi.rank == 0 and figure_path is not None:
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     plot_profile(profile, figure_path, interface=params.uw_interface)
 
-# %% tags=["active-ipynb"]
-# from IPython.display import SVG, display
-#
-# if uw.mpi.rank == 0:
-#     display(SVG(filename=str(figure_path)))
-
 # %% tags=["active-py"]
 if uw.mpi.rank == 0 and csv_path is not None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
