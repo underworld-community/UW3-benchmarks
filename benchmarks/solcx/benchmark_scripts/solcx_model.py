@@ -1,17 +1,3 @@
-# ---
-# jupyter:
-#   jupytext:
-#     text_representation:
-#       extension: .py
-#       format_name: light
-#       format_version: '1.5'
-#       jupytext_version: 1.14.7
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # # SolCx Stokes benchmark
 #
 # Test how well the Stokes solver resolves the velocity and pressure fields
@@ -28,7 +14,11 @@ import underworld3 as uw
 # -
 
 # + tags=["active-ipynb"]
-# for directory in (Path.cwd(), Path("benchmark_scripts"), Path("benchmarks/solcx/benchmark_scripts")):
+# for directory in (
+#     Path.cwd(),
+#     Path("benchmark_scripts"),
+#     Path("benchmarks/solcx/benchmark_scripts"),
+# ):
 #     script = directory / "solcx_model.py"
 #     if script.is_file():
 #         __file__ = str(script.resolve())
@@ -83,10 +73,14 @@ if __name__ == "__main__":
 # +
 if not 0 < interface < 1 or not resolutions or any(
     resolution < 4
-    or not math.isclose(resolution * interface, round(resolution * interface), rel_tol=0, abs_tol=1.0e-12)
+    or not math.isclose(
+        resolution * interface, round(resolution * interface), rel_tol=0, abs_tol=1.0e-12,
+    )
     for resolution in resolutions
 ):
-    raise ValueError("Use at least four cells per side and place the viscosity jump on a cell edge.")
+    raise ValueError(
+        "Use at least four cells per side and place the viscosity jump on a cell edge."
+    )
 
 meshes = [
     uw.meshing.StructuredQuadBox(
@@ -179,7 +173,9 @@ for resolution, stokes in zip(resolutions, systems):
     stokes.solve()
     reason = stokes.snes.getConvergedReason()
     if reason <= 0:
-        raise RuntimeError(f"SolCx did not converge at resolution {resolution} (PETSc reason {reason}).")
+        raise RuntimeError(
+            f"SolCx did not converge at resolution {resolution} (PETSc reason {reason})."
+        )
 # -
 
 # ## Compare velocity and pressure with the analytical solution
@@ -224,7 +220,9 @@ stokes, reference = systems[finest], references[finest]
 if show_plot and uw.mpi.size == 1:
     from underworld3 import visualisation as vis
 
-    vis.plot_scalar(mesh, reference.fn_bodyforce[1], scalar_name="Vertical body force", cmap="coolwarm")
+    vis.plot_scalar(
+        mesh, reference.fn_bodyforce[1], scalar_name="Vertical body force", cmap="coolwarm",
+    )
     vis.plot_vector(
         mesh, velocity, vector_name="Velocity", scalar=pressure, scalar_name="Pressure",
         cmap="coolwarm", show_arrows=True, vfreq=8, vmag=15.0,
