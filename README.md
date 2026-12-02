@@ -14,7 +14,7 @@ Choose an installation method from the upstream Underworld3 guide for the versio
 The demo models flow through two layers with different permeabilities. It plots the computed pressure profile against the analytical solution and uses pytest to check the comparison. With Underworld3 available in your environment, run these commands from the benchmark repository root.
 
 ```bash
-python benchmarks/demo/benchmark_scripts/run_darcy.py --inputs benchmarks/demo/model_inputs/darcy.toml
+python benchmarks/demo/benchmark_scripts/run_darcy.py
 python -m pytest -q benchmarks/demo/tests/serial
 ```
 
@@ -69,12 +69,11 @@ With Underworld3 active, run the copied starter and its serial tests from the re
 
 ```bash
 python benchmarks/my_benchmark/benchmark_scripts/run_darcy.py \
-  --inputs benchmarks/my_benchmark/model_inputs/darcy.toml \
   --output benchmarks/my_benchmark/output/figures/comparison.svg
 python -m pytest -q benchmarks/my_benchmark/tests/serial
 ```
 
-Adapt the model, inputs, plotter, and tests for your case and rerun the checks. Preserve the Jupytext cells and document the reference, run commands, expected result, and tolerance in the case README. Add your case to the [benchmark catalog](docs/benchmark_catalog.md).
+Adapt the model, plotter, and tests for your case and rerun the checks. Preserve the Jupytext cells and keep run parameters in an editable cell. Put any required datasets in `model_inputs/`. Document the reference, run commands, expected result, and tolerance in the case README. Add your case to the [benchmark catalog](docs/benchmark_catalog.md).
 
 If you provide MPI tests, run them explicitly. Otherwise, document parallel coverage in `tests/parallel/README.md`.
 

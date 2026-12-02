@@ -17,16 +17,18 @@ Choose an installation method for your Underworld3 version.
 Activate your Underworld3 environment and run the following commands from the directory containing this README.
 
 ```bash
-python benchmark_scripts/run_darcy.py --inputs model_inputs/darcy.toml
+python benchmark_scripts/run_darcy.py
 python -m pytest -q tests/serial
 ```
 
 The runner passes the computed profile directly to the plotter and saves the comparison in `output/figures/darcy_profile.svg`. Open `benchmark_scripts/run_darcy.py` as a Jupytext notebook to run the cells interactively.
 
+Edit **Choose the benchmark inputs** to change the mesh resolution, mesh type, or gravity. The command-line equivalents are `--resolution`, `--mesh`, and `--gravity`.
+
 | Folder | Contents |
 | --- | --- |
 | `benchmark_scripts/` | Benchmark runner |
-| `model_inputs/` | Editable TOML settings for this demo |
+| `model_inputs/` | Input datasets for your benchmark. The demo needs none. |
 | `postprocessing/` | Plotting code |
 | `tests/serial/` | Analytical pressure comparison and figure check |
 | `tests/parallel/` | Opt-in two-rank figure check |

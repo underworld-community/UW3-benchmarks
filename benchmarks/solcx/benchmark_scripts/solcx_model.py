@@ -44,7 +44,6 @@ import csv
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from runpy import run_path
-import tomllib
 
 import sympy
 import underworld3 as uw
@@ -63,11 +62,16 @@ class SolCxErrors:
 
 # ## Benchmark inputs
 #
-# Use even resolutions to align the mesh with the interface. Change the
-# number of cells or try the iterative solver used by the parallel run.
+# Use even resolutions to align the mesh with the interface. The command line
+# runs the full sequence by default. The notebook starts with the first two
+# resolutions for a quick comparison.
+
+# +
+RESOLUTIONS = (8, 16, 32, 64)
+# -
 
 # + tags=["active-ipynb"]
-# resolutions = (8, 16)
+# resolutions = RESOLUTIONS[:2]
 # iterative = False
 # -
 
@@ -211,26 +215,15 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
 # +
 def main(*, legacy=False) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "solcx.toml")
-    parser.add_argument("--resolution", type=int, nargs="+")
+    parser.add_argument("--resolution", type=int, nargs="+",
+                        default=(64,) if legacy else RESOLUTIONS)
     parser.add_argument("--output", type=Path, help="Optional CSV path for the error metrics")
     parser.add_argument("--figure", type=Path, default=None if legacy else
                         CASE / "output" / "figures" / "refinement.png")
     parser.add_argument("--iterative", action="store_true", help="Use the MPI solver on one rank too")
     args = parser.parse_args()
     resolutions = args.resolution
-    if resolutions is None:
-        try:
-            if args.inputs is None:
-                resolutions = [64]
-            else:
-                with args.inputs.open("rb") as stream:
-                    resolutions = tomllib.load(stream)["resolutions"]
-        except (OSError, ValueError, KeyError) as exc:
-            parser.error(f"Cannot read resolutions from {args.inputs}: {exc}")
-    if not isinstance(resolutions, list) or not resolutions or any(
-        type(value) is not int or value < 4 or value % 2 for value in resolutions
-    ):
+    if any(value < 4 or value % 2 for value in resolutions):
         parser.error("--resolution values must be even integers of at least 4.")
 
     results = [solve(resolution, iterative=args.iterative) for resolution in resolutions]

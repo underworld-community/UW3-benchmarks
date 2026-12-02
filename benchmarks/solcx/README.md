@@ -29,12 +29,13 @@ field because pressure is defined up to a constant.
 From the repository root in the supported Underworld3 environment:
 
 ```bash
-python benchmarks/solcx/benchmark_scripts/solcx_model.py --inputs benchmarks/solcx/model_inputs/solcx.toml
+python benchmarks/solcx/benchmark_scripts/solcx_model.py
 python -m pytest -q benchmarks/solcx/tests/serial
 ```
 
-Edit `model_inputs/solcx.toml` to set the refinement sequence. Use even
-resolutions to keep the mesh aligned with the viscosity jump. The runner
+Edit the notebook's **Benchmark inputs** cells to choose the refinement sequence and solver.
+From the command line, use `--resolution` (for example, `--resolution 8 16`) and `--iterative`.
+Use even resolutions to align the mesh with the viscosity jump. The runner
 passes the errors in memory to `postprocessing/` and saves the convergence
 plot in `output/figures/`. Use `output/reports/` for local reports and PDFs.
 Generated files stay local. Do not commit or upload HDF5 output.

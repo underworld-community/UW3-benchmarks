@@ -35,16 +35,15 @@
 #     raise FileNotFoundError('Open this notebook from the script, case, or repository directory.')
 # -
 
-# ## Choose the benchmark inputs
+# ## Imports
 
 # +
-"""Run the Darcy demo from TOML inputs and save an analytical comparison figure."""
+"""Run the Darcy demo and save an analytical comparison figure."""
 
 import argparse
 import math
 from pathlib import Path
 from runpy import run_path
-import tomllib
 
 import numpy as np
 import sympy
@@ -52,35 +51,21 @@ import underworld3 as uw
 
 
 CASE = Path(__file__).resolve().parents[1]
-DEFAULT_INPUTS = CASE / "model_inputs" / "darcy.toml"
 DEFAULT_FIGURE = CASE / "output" / "figures" / "darcy_profile.svg"
+# -
+
+# ## Choose the benchmark inputs
+#
+# Resolution is elements per side for quads or inverse target cell size for
+# triangles. Zero gravity keeps the demo pressure-driven.
+
+# +
+RESOLUTION = 20
+MESH_TYPE = "simplex"
+GRAVITY = 0.0
 BOTTOM, TOP = -1.0, 0.0
 INTERFACE, PRESSURE_DROP = -0.25, 0.5
 K_LOWER, K_UPPER = 1e-4, 1.0
-
-
-def read_inputs(path):
-    """Read mesh and gravity settings from the case TOML file."""
-    with path.open("rb") as stream:
-        settings = tomllib.load(stream)
-    if settings.keys() != {"resolution", "mesh_type", "gravity"}:
-        raise ValueError("Set resolution, mesh_type, and gravity in the TOML file.")
-    resolution = settings["resolution"]
-    if type(resolution) is not int or resolution < 4:
-        raise ValueError("resolution must be an integer of at least 4.")
-    if settings["mesh_type"] not in ("simplex", "quad"):
-        raise ValueError("mesh_type must be 'simplex' or 'quad'.")
-    gravity = settings["gravity"]
-    if type(gravity) not in (int, float) or not math.isfinite(gravity):
-        raise ValueError("gravity must be a finite number.")
-    return settings
-# -
-
-# Edit the mesh resolution, mesh type, or gravity in the TOML file to try another run.
-
-# + tags=["active-ipynb"]
-# settings = read_inputs(DEFAULT_INPUTS)
-# figure = DEFAULT_FIGURE
 # -
 
 # ## Set up the mesh and mesh variables
@@ -101,7 +86,7 @@ def setup_mesh(resolution, mesh_type):
 # -
 
 # + tags=["active-ipynb"]
-# mesh, pressure, velocity = setup_mesh(settings["resolution"], settings["mesh_type"])
+# mesh, pressure, velocity = setup_mesh(RESOLUTION, MESH_TYPE)
 # mesh
 # -
 
@@ -137,7 +122,7 @@ def setup_darcy(mesh, pressure, velocity, permeability, gravity):
 # -
 
 # + tags=["active-ipynb"]
-# darcy = setup_darcy(mesh, pressure, velocity, permeability, settings["gravity"])
+# darcy = setup_darcy(mesh, pressure, velocity, permeability, GRAVITY)
 # -
 
 # ## Solve
@@ -159,7 +144,7 @@ def analytical_reference(mesh, gravity):
 # -
 
 # + tags=["active-ipynb"]
-# reference = analytical_reference(mesh, settings["gravity"])
+# reference = analytical_reference(mesh, GRAVITY)
 # -
 
 # ## Compare pressure and vertical flux
@@ -194,6 +179,7 @@ def save_comparison(profile, output):
 # + tags=["active-ipynb"]
 # from IPython.display import SVG, display
 #
+# figure = DEFAULT_FIGURE
 # save_comparison(profile, figure)
 # display(SVG(filename=str(figure)))
 # -
@@ -211,23 +197,26 @@ def solve(resolution, mesh_type, gravity):
     return sample_profile(pressure, velocity, reference)
 
 
-def run_demo(settings, output):
+def run_demo(output, *, resolution=RESOLUTION, mesh_type=MESH_TYPE, gravity=GRAVITY):
     """Solve the demo case and save its comparison figure."""
-    profile = solve(**settings)
+    profile = solve(resolution, mesh_type, gravity)
     save_comparison(profile, output)
     return profile
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=DEFAULT_INPUTS)
+    parser.add_argument("--resolution", type=int, default=RESOLUTION,
+                        help="Elements per side or inverse cell size")
+    parser.add_argument("--mesh", choices=("simplex", "quad"), default=MESH_TYPE)
+    parser.add_argument("--gravity", type=float, default=GRAVITY, help="Gravity term in the Darcy flux law")
     parser.add_argument("--output", type=Path, default=DEFAULT_FIGURE)
     args = parser.parse_args()
-    try:
-        settings = read_inputs(args.inputs)
-    except (OSError, ValueError) as exc:
-        parser.error(str(exc))
-    run_demo(settings, args.output)
+    if args.resolution < 4:
+        parser.error("--resolution must be at least 4")
+    if not math.isfinite(args.gravity):
+        parser.error("--gravity must be finite")
+    run_demo(args.output, resolution=args.resolution, mesh_type=args.mesh, gravity=args.gravity)
     if uw.mpi.rank == 0:
         print(f"Wrote {args.output}")
 

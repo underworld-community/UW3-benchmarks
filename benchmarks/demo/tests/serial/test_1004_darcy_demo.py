@@ -17,15 +17,12 @@ def test_demo_matches_analytical_pressure_and_generates_figure(tmp_path, monkeyp
 
     demo = Path(__file__).resolve().parents[2]
     isolated_case = tmp_path / "standalone_case"
-    for folder in ("benchmark_scripts", "model_inputs", "postprocessing"):
+    for folder in ("benchmark_scripts", "postprocessing"):
         shutil.copytree(demo / folder, isolated_case / folder, symlinks=True)
 
-    input_path = isolated_case / "model_inputs" / "darcy.toml"
-    assert not input_path.is_symlink()
     runner = run_path(str(isolated_case / "benchmark_scripts" / "run_darcy.py"))
-    inputs = runner["read_inputs"](input_path)
     figure = tmp_path / "figures" / "darcy.svg"
-    profile = runner["run_demo"](inputs, figure)
+    profile = runner["run_demo"](figure)
 
     np.testing.assert_allclose(profile[:, 1], profile[:, 2], atol=1e-2, rtol=0)
     assert "<svg" in figure.read_text()

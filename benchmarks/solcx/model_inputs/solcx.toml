@@ -1,2 +1,0 @@
-# Even elements per side keep the viscosity jump on a cell edge.
-resolutions = [8, 16, 32, 64]

@@ -9,13 +9,12 @@ pytestmark = pytest.mark.level_2
 
 
 MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "solcx_model.py"
-solve = run_path(str(MODEL))["solve"]
+model = run_path(str(MODEL))
 
 
 def test_solcx_velocity_and_pressure_converge(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    coarse = solve(8)
-    fine = solve(16)
+    coarse, fine = [model["solve"](resolution) for resolution in model["RESOLUTIONS"][:2]]
 
     assert fine.velocity_relative_l2 < 0.002, fine
     assert fine.pressure_relative_l2 < 0.10, fine
