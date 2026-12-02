@@ -1,6 +1,10 @@
 """Regression checks for the SolCx velocity and pressure fields."""
 
-from solcx_model import solve
+from pathlib import Path
+from runpy import run_path
+
+MODEL = Path(__file__).resolve().parents[1] / "benchmark_scripts" / "solcx_model.py"
+solve = run_path(str(MODEL))["solve"]
 
 
 def test_solcx_velocity_and_pressure_converge(tmp_path, monkeypatch):

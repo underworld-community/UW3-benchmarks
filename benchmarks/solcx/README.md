@@ -21,19 +21,25 @@ over the entire domain, so they are not the same as the L₁ curves reported
 by Duretz et al. The pressure comparison removes the domain mean of each
 field because pressure is defined up to a constant.
 
-From the repository root, in the Underworld3 runtime environment:
+## Run and test
+
+From the repository root in the supported Underworld3 environment:
 
 ```bash
-python benchmarks/solcx/solcx_model.py --resolution 8 16 32 64 --output output/solcx/errors.csv
-python benchmarks/solcx/solcx_plot.py output/solcx/errors.csv output/solcx/refinement.png
-python -m pytest -q benchmarks/solcx
+python benchmarks/solcx/benchmark_scripts/solcx_model.py --inputs benchmarks/solcx/model-inputs/solcx.toml
+python -m pytest -q benchmarks/solcx/tests
 ```
 
-The default resolution is 64 cells per side. Use an even resolution to keep
-the viscosity interface on a cell boundary. The model writes one row per
-resolution to the CSV. It leaves generated mesh files in the working
-directory. The previous script path in `Working/Cartesian/` runs the same
-benchmark. Plotting is optional and uses only the CSV and Matplotlib.
+Edit `model-inputs/solcx.toml` to set the refinement sequence. Use even
+resolutions to keep the mesh aligned with the viscosity jump. The runner
+passes the errors in memory to `postprocessing/` and saves the convergence
+plot in `output/figures/`. Use `output/reports/` for local reports and PDFs.
+Generated files stay local. Do not commit or upload HDF5 output.
+
+The original case scripts and the launcher in `Working/Cartesian/` still
+accept their existing options. The original model launcher defaults to 64
+cells per side. For a local CSV, use `--output` with a path under `output/`.
+The original plotter accepts that file as before.
 
 ## Validation
 

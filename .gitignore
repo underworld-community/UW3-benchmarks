@@ -27,6 +27,12 @@ output/
 !/demo/output/
 /demo/output/*
 !/demo/output/README.md
+!/benchmarks/solcx/output/
+/benchmarks/solcx/output/*
+!/benchmarks/solcx/output/README.md
+!/benchmarks/darcy-1d/output/
+/benchmarks/darcy-1d/output/*
+!/benchmarks/darcy-1d/output/README.md
 darcy-profile.csv
 darcy-profile.svg
 diffusion-profile.csv

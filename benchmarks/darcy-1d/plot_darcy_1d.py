@@ -1,36 +1,13 @@
-"""Plot the pressure and flux profiles saved by the two-layer Darcy benchmark."""
+"""Run the plotter from its original command-line path."""
 
-import argparse
-
-import matplotlib.pyplot as plt
-import numpy as np
+from pathlib import Path
+from runpy import run_path
 
 
-def plot_profile(profile, output):
-    """Save a comparison from the array returned by the Darcy solver."""
-    depth, pressure, exact_pressure, flux, exact_flux = profile.T
-    figure, axes = plt.subplots(1, 2, figsize=(7, 4), sharey=True, layout="constrained")
-    for ax, simulated, reference, label in (
-        (axes[0], pressure, exact_pressure, "Pressure"),
-        (axes[1], flux, exact_flux, "Vertical Darcy flux"),
-    ):
-        ax.plot(reference, depth, color="#252525", linewidth=1.5, label="Analytical")
-        ax.plot(simulated, depth, "--", color="#0072b2", linewidth=1.5, label="Underworld3")
-        ax.axhline(-0.25, color="#777777", linewidth=0.7)
-        ax.set_xlabel(f"{label} (nondimensional)")
-    axes[0].set_ylabel("Vertical coordinate y (nondimensional)")
-    axes[0].legend(frameon=False)
-    figure.savefig(output)
-    plt.close(figure)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", help="CSV written by darcy_1d.py")
-    parser.add_argument("--output", default="darcy-profile.svg")
-    args = parser.parse_args()
-    profile = np.loadtxt(args.profile, delimiter=",", skiprows=1, ndmin=2)
-    plot_profile(profile, args.output)
+_script = Path(__file__).resolve().parent / "postprocessing" / "plot_darcy_1d.py"
+_plotter = run_path(str(_script))
+main = _plotter["main"]
+plot_profile = _plotter["plot_profile"]
 
 
 if __name__ == "__main__":

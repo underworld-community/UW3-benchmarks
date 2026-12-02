@@ -1,6 +1,10 @@
+from pathlib import Path
+from runpy import run_path
+
 import numpy as np
 
-from darcy_1d import solve
+MODEL = Path(__file__).resolve().parents[1] / "benchmark_scripts" / "darcy_1d.py"
+solve = run_path(str(MODEL))["solve"]
 
 
 def test_two_layer_darcy_pressure_matches_analytical_solution():
