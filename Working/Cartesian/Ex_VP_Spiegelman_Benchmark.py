@@ -1,11 +1,10 @@
 """Run the migrated Spiegelman notch benchmark from its legacy entry point."""
 
 from pathlib import Path
-from runpy import run_module
-import sys
+from runpy import run_path
 
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
-    sys.path.insert(0, str(root / "benchmarks" / "spiegelman-notch"))
-    run_module("notch_model", run_name="__main__")
+    script = root / "benchmarks" / "spiegelman_notch" / "benchmark_scripts" / "notch_model.py"
+    run_path(str(script), run_name="__main__")

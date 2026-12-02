@@ -25,7 +25,7 @@ jobs:
           mkdir -p "$report_dir"
           echo "Image: $ASPECT_IMAGE" | tee "$report_dir/run.log"
           docker run --rm --network none \
-            --mount "type=bind,source=$GITHUB_WORKSPACE/benchmarks/sinking-block/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/benchmarks/sinking_block/benchmark_scripts/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
             "$ASPECT_IMAGE" bash /tmp/aspect_compare.sh 2>&1 | tee -a "$report_dir/run.log"
 
       - name: Report the comparison

@@ -30,11 +30,10 @@ Choose an installation method for your Underworld3 version.
 
 ## Open a pull request
 
-Add your case to the [benchmark catalog](docs/benchmark_catalog.md). Stage the case and catalog, then review the staged files. The `-f` command stages the README inside the ignored output directory.
+Add your case to the [benchmark catalog](docs/benchmark_catalog.md). Stage the case and catalog, then review the staged files. Git includes `output/README.md` and ignores generated files in that directory.
 
 ```bash
 git add benchmarks/my_benchmark/ docs/benchmark_catalog.md
-git add -f benchmarks/my_benchmark/output/README.md
 git diff --cached --name-status
 git commit -m "Add my_benchmark benchmark"
 git push -u origin add_my_benchmark

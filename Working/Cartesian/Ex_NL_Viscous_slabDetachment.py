@@ -6,4 +6,5 @@ from runpy import run_path
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
-    run_path(str(root / "benchmarks" / "slab-detachment" / "slab_model.py"), run_name="__main__")
+    script = root / "benchmarks" / "slab_detachment" / "benchmark_scripts" / "slab_model.py"
+    run_path(str(script), run_name="__main__")

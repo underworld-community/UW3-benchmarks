@@ -22,9 +22,9 @@ UW3-benchmarks/
 ├── benchmarks/
 │   ├── darcy_1d/
 │   ├── solcx/
-│   ├── sinking-block/
-│   ├── blankenbach-convection/
-│   ├── bunge-annulus-convection/
+│   ├── sinking_block/
+│   ├── blankenbach_convection/
+│   ├── bunge_annulus_convection/
 │   └── …                         # One directory per named benchmark
 ├── docs/
 │   ├── benchmark_catalog.md
@@ -41,7 +41,7 @@ UW3-benchmarks/
     └── workflows/
 ```
 
-All 19 legacy entry points have named case homes, and the `Working/` and `WIP/` launchers remain available. The demo, Darcy, and SolCx use the standard folder layout. The redundant Darcy and SolCx wrappers have been removed. The [benchmark catalog](docs/benchmark_catalog.md) records verified and pending comparisons.
+All 17 benchmark cases and the demo use the standard folder layout. The 19 original `Working/` and `WIP/` entry points remain available. The [benchmark catalog](docs/benchmark_catalog.md) records verified and pending comparisons.
 
 ## Verified results
 
@@ -77,7 +77,8 @@ The equal-viscosity sinking-block comparison passed at 32 and 64 cells per side.
 - [x] **Write `docs/advanced/running-benchmarks.md`.** Explain full-resolution runs, mesh refinement, and MPI. Keep case-specific commands in each case README.
 - [x] **Write `docs/developer/guides/benchmark-guidelines.md`.** Define what each case must document, including its equations, model setup, reference results, and numerical tolerances. Include submission and review instructions.
 - [x] **Standardize the demo, Darcy, and SolCx folders.** Use underscore names and Underworld3-style pytest names, and keep generated output local.
-- [ ] **Apply the standard layout to the remaining cases.** Keep model inputs, reference data, plotting code, and tests with each case. Generate figures from numerical results, document the sources of reference values, and include error versus mesh size where refinement helps establish accuracy. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
+- [x] **Apply the standard layout to the remaining cases.** Use underscore names and separate benchmark scripts, model inputs, postprocessing, serial tests, parallel coverage, and local output. Preserve Jupytext cells and the original launchers as cases move.
+- [ ] **Document additional reference data and refinement results.** Generate figures from numerical results, record the source of each reference value, and include error versus mesh size where refinement helps establish accuracy. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
 - [ ] **Copy the upstream figure guide** to `docs/developer/guides/uw-line-diagrams.md` after confirming the license covers that file. Preserve attribution, record the upstream revision, verify links and assets, and link to it from the benchmark guidelines. [Underworld3 figure guide](https://github.com/underworldcode/underworld3/blob/development/docs/developer/guides/uw-line-diagrams.md)
 
 ## 4. Test every benchmark and display compatibility results

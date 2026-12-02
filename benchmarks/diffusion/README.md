@@ -9,9 +9,13 @@ The Underworld3 model uses degree-four temperatures and the public transient dif
 From the repository root in the supported Underworld3 environment:
 
 ```sh
-python benchmarks/diffusion/diffusion_model.py --resolution 20 --output diffusion-profile.csv
-python benchmarks/diffusion/plot_diffusion.py diffusion-profile.csv --output diffusion-profile.svg
-python -m pytest -q benchmarks/diffusion
+case_dir=benchmarks/diffusion
+python "$case_dir/benchmark_scripts/diffusion_model.py" --resolution 20 --output "$case_dir/output/diffusion-profile.csv"
+python "$case_dir/postprocessing/plot_diffusion.py" "$case_dir/output/diffusion-profile.csv" --output "$case_dir/output/diffusion-profile.svg"
+python -m pytest -q "$case_dir/tests/serial"
 ```
+
+Open [the model script](benchmark_scripts/diffusion_model.py) as a Jupytext notebook to edit and run its input and benchmark cells.
+The [original launcher](../../Working/Cartesian/Ex_Diffusion_benchmark.py) still accepts its command-line options.
 
 The test compares 99 interior points at `x=0.5` after 20 equal steps to `t=0.005`, with an absolute tolerance of 0.005 in temperature. The v3.2.0 reference run had a maximum error of 0.00297. For refinement, vary both `--resolution` and `--steps` while keeping `--time` fixed.
