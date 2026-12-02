@@ -1,6 +1,25 @@
 # Running benchmarks
 
-Start with the [pinned installation](../../README.md#getting-started) and run your commands from the benchmark repository root in the activated environment. Use the case README for input options, validated configurations, and reference tolerances. During migration, the [catalog](../benchmark_catalog.md) identifies scripts awaiting a v3.2.0 check.
+## Install Underworld3
+
+Use the pinned **v3.2.0** release. Set up a separate Underworld3 checkout with Pixi.
+
+```bash
+git clone --branch v3.2.0 https://github.com/underworldcode/underworld3.git
+cd underworld3
+./uw setup
+pixi shell -e runtime
+python -c 'import underworld3 as uw; print(uw.__version__, uw.__file__)'
+```
+
+Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to the benchmark checkout. The pinned release commit is `561e3829398744a77f6b6c3a78f25437f88eba80`. [Underworld3 installation guide](https://underworld3.readthedocs.io/en/latest/beginner/installation.html)
+
+For JupyterLab in a container, run these commands from the benchmark checkout and open the token URL printed by Jupyter.
+
+```bash
+docker build -t uw3-benchmarks .
+docker run --rm -p 127.0.0.1:8888:8888 uw3-benchmarks
+```
 
 ## Fast checks and full runs
 

@@ -4,6 +4,7 @@ Start with the [Darcy demo](../../demo/README.md) to see the files a benchmark n
 
 | Topic | Guide |
 | --- | --- |
+| Fork the repository and submit a case | [Contribution guide](../../CONTRIBUTING.md) |
 | Add, migrate, validate, or review a case | [Benchmark guidelines](guides/benchmark-guidelines.md) |
 | Generate reproducible comparison figures | [Plotting and line diagrams](guides/uw-line-diagrams.md) |
 | Run full cases, convergence studies, or MPI | [Advanced run guide](../advanced/running-benchmarks.md) |

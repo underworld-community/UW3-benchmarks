@@ -11,7 +11,7 @@ Stable results use the pinned [v3.2.0 release](https://github.com/underworldcode
 
 ## Run and test
 
-Activate the [Underworld3 environment](../README.md#getting-started), then run these commands from the repository root:
+Activate the [Underworld3 environment](../docs/advanced/running-benchmarks.md#install-underworld3), then run these commands from the repository root:
 
 ```bash
 python demo/benchmark_scripts/run_darcy.py --inputs demo/model_inputs/darcy.toml
