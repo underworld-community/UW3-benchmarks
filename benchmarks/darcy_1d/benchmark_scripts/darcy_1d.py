@@ -53,10 +53,14 @@ if __name__ == "__main__":
 # %% [markdown]
 # ### Create Mesh
 #
+# Set the named model as active before creating the mesh and fields.
 # Use quadratic pressure and linear flux. At the default resolution, the quad
 # mesh places the permeability interface on element edges.
 
 # %%
+model = uw.Model("darcy_1d")
+model.set_as_default()
+
 bounds = {
     "minCoords": (params.uw_left, params.uw_bottom),
     "maxCoords": (params.uw_right, params.uw_top),
