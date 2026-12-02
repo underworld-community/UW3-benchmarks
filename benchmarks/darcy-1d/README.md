@@ -17,3 +17,15 @@ python -m pytest -q benchmarks/darcy-1d
 The CSV contains sampled vertical coordinates, numerical and exact pressure, and numerical and exact vertical flux. The default run uses an unstructured triangular mesh with target cell size 0.05. The pressure test retains the original absolute tolerance of 0.01. The flux test uses a 20-by-20 quad mesh aligned with the interface and compares interior flux in both layers within 1% of the analytical value. Sampling away from the interface and walls limits contamination from the nodal flux projection. The planned CI status badges will cover these headless checks.
 
 Use `--resolution` to vary mesh size. The `--permeability swarm` option preserves the experimental particle-based variant. Its result depends on how particles represent the interface. The standard checks use the coordinate-based permeability field. Set `--gravity 1` to explore how the hydrostatic term changes the pressure and flux.
+
+## Two-rank verification
+
+```bash
+python -m pytest -q tests/parallel/mpi_checks.py -k darcy
+```
+
+From the repository root, this checks the coordinate-based variant on the
+default triangular mesh and the interface-aligned 20-by-20 quad mesh. The
+pressure profile must agree with the one-rank result to absolute error
+0.0001 and the analytical profile to 0.01. On the quad mesh, the interior
+projected flux must agree with both references to 1% relative error.

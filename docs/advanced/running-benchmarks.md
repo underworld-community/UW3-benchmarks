@@ -22,6 +22,8 @@ For a full case or mesh-refinement study, select the resolutions documented in t
 
 Use the MPI launcher from the activated environment. Follow the case README for a parallel invocation and an appropriate comparison against serial results. Establish that a case gathers or reduces quantities across all ranks before treating a reported value as global. A passing serial test alone establishes serial coverage.
 
+Run the separate Darcy and SolCx MPI checks with `python -m pytest -q tests/parallel/mpi_checks.py`. Pytest launches each case on one and two ranks and compares the results. Do not start pytest itself with `mpiexec`. The same checks are available through the [manual GitHub Actions workflow](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-mpi.yml).
+
 ## CI results
 
 Stable checks use a pinned Underworld3 release. Development checks use a resolved commit from upstream `development`. Each case README can show the latest completed default-branch result for these two targets. Check the linked logs for the exact benchmark commit, Underworld3 revision, and test scope. A missing or skipped check gives no numerical validation.

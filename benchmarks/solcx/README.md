@@ -50,3 +50,20 @@ The short regression test requires both errors to decrease from 8 to 16
 cells per side and requires the 16-cell errors to stay below 0.002 for
 velocity and 0.10 for pressure. These ceilings leave margin over the measured
 errors for solver and platform variation. Larger runs document convergence.
+
+## Two-rank verification
+
+Run the MPI check from the repository root in the active Underworld3 environment:
+
+```bash
+python -m pytest -q tests/parallel/mpi_checks.py -k solcx
+```
+
+The check launches the CLI with one and two MPI ranks at 8 and 16 cells per
+side. Both runs use the iterative Stokes solver, including on one rank via
+`--iterative`. At the original solver tolerances, the two-rank pressure error
+was about 0.113 at 16 cells even though the velocity already matched. Tighter
+outer and field-split tolerances recover the same pressure error on both rank
+counts while keeping the original numerical acceptance thresholds. The test
+also requires the one- and two-rank error norms to agree within 2% at each
+resolution. The default one-rank CLI still uses LU.

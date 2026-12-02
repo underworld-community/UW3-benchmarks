@@ -105,7 +105,7 @@ jobs:
           if [[ "$BENCHMARK" == suite ]]; then
             targets=("$GITHUB_WORKSPACE/benchmarks" "$GITHUB_WORKSPACE/demo")
           elif [[ "$BENCHMARK" == mpi-pilot ]]; then
-            targets=("$GITHUB_WORKSPACE/tests/mpi/mpi_checks.py")
+            targets=("$GITHUB_WORKSPACE/tests/parallel/mpi_checks.py")
           else
             targets=("$GITHUB_WORKSPACE/benchmarks/$BENCHMARK")
           fi

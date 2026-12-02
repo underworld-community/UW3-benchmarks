@@ -60,7 +60,7 @@ def test_darcy_profile_on_two_ranks(mesh, tmp_path):
 
 
 def test_solcx_errors_converge_on_two_ranks(tmp_path):
-    args = ["--resolution", "8", "16"]
+    args = ["--resolution", "8", "16", "--iterative"]
     serial = run_model("solcx", "solcx_model.py", args, tmp_path, ranks=1)
     parallel = run_model("solcx", "solcx_model.py", args, tmp_path, ranks=2)
     for field, limit in (("velocity_relative_l2", 0.002), ("pressure_relative_l2", 0.10)):

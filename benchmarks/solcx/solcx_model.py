@@ -17,7 +17,7 @@ class SolCxErrors:
     pressure_relative_l2: float
 
 
-def solve(resolution: int) -> SolCxErrors:
+def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
     """Solve on an interface-aligned mesh and return global error norms."""
     if resolution < 4 or resolution % 2:
         raise ValueError("Use an even resolution of at least 4 to align the mesh with x=0.5.")
@@ -41,8 +41,16 @@ def solve(resolution: int) -> SolCxErrors:
     stokes.petsc_options["snes_rtol"] = 1.0e-6
     stokes.petsc_options["ksp_rtol"] = 1.0e-6
     stokes.petsc_options["snes_max_it"] = 100
-    if uw.mpi.size == 1:
+    if uw.mpi.size == 1 and not iterative:
         stokes.petsc_options["pc_type"] = "lu"
+    else:
+        # The iterative solve at the original 1e-6 tolerances reproduced the
+        # velocity but under-resolved pressure in the high-viscosity layer.
+        stokes.tolerance = 1e-10
+        stokes.petsc_options["ksp_rtol"] = 1e-10
+        stokes.petsc_options["ksp_atol"] = 1e-14
+        stokes.petsc_options["fieldsplit_pressure_ksp_rtol"] = 1e-11
+        stokes.petsc_options["fieldsplit_velocity_ksp_rtol"] = 1e-11
     stokes.solve()
     reason = stokes.snes.getConvergedReason()
     if reason <= 0:
@@ -70,11 +78,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, nargs="+", default=[64])
     parser.add_argument("--output", type=Path, help="Optional CSV path for the error metrics")
+    parser.add_argument("--iterative", action="store_true", help="Use the MPI solver on one rank too")
     args = parser.parse_args()
     if any(value < 4 or value % 2 for value in args.resolution):
         parser.error("--resolution values must be even integers of at least 4.")
 
-    results = [solve(resolution) for resolution in args.resolution]
+    results = [solve(resolution, iterative=args.iterative) for resolution in args.resolution]
     if uw.mpi.rank == 0:
         for result in results:
             print(
