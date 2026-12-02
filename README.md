@@ -43,20 +43,23 @@ See [Running benchmarks](docs/advanced/running-benchmarks.md) for MPI, full-reso
 
 ### Create a benchmark directory
 
-Fork this repository on GitHub. Replace `YOUR_GITHUB_USERNAME` with your username and `my_benchmark` with your case name, using underscores between words. If you already cloned your fork, open that checkout and skip the first block.
+Fork this repository on GitHub. Replace `YOUR_GITHUB_USERNAME` with your username and `my_benchmark` with your case name, using underscores between words. If you already have a fork, sync it on GitHub. If you already cloned it, open that checkout and skip the first block.
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
+git clone --filter=blob:none --sparse https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
 cd UW3-benchmarks
 ```
 
-Update your local `main` from the benchmark repository, make a branch, and copy the demo into a new directory with its own editable inputs.
+Update your local `main` and check out only the starter files. The demo uses the Darcy 1D model and inputs. Create a branch and copy the demo into a new directory with its own editable inputs.
 
 ```bash
 git switch main
-git pull --ff-only https://github.com/gthyagi/UW3-benchmarks.git main
+git pull --ff-only
+git sparse-checkout set .github demo docs \
+  benchmarks/darcy_1d/benchmark_scripts benchmarks/darcy_1d/model_inputs benchmarks/darcy_1d/postprocessing
 git switch -c add_my_benchmark
 case_dir=benchmarks/my_benchmark
+git sparse-checkout add "$case_dir"
 mkdir "$case_dir" &&
   git archive HEAD demo/ ':!demo/model_inputs/darcy.toml' | tar -xf - --strip-components=1 -C "$case_dir" &&
   mkdir -p "$case_dir/model_inputs" &&

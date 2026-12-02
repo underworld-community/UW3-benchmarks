@@ -2,19 +2,26 @@
 
 ## Fork the repository and get the demo
 
-Select **Fork** on GitHub, then clone your fork. Replace `YOUR_GITHUB_USERNAME` with your username and `my_benchmark` with a descriptive case name using underscores.
+Select **Fork** on GitHub, or sync your existing fork. Replace `YOUR_GITHUB_USERNAME` with your username and `my_benchmark` with a descriptive case name using underscores. This sparse checkout gets the demo, its Darcy 1D dependency, and the contribution files. If you already cloned your fork, start at `git switch main` from the repository root.
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
+git clone --filter=blob:none --sparse https://github.com/YOUR_GITHUB_USERNAME/UW3-benchmarks.git
 cd UW3-benchmarks
+git switch main
+git pull --ff-only
+git sparse-checkout set .github demo docs \
+  benchmarks/darcy_1d/benchmark_scripts benchmarks/darcy_1d/model_inputs benchmarks/darcy_1d/postprocessing
 git switch -c add_my_benchmark
+git sparse-checkout add benchmarks/my_benchmark
 mkdir benchmarks/my_benchmark
 git archive HEAD demo/ ':!demo/model_inputs/darcy.toml' | tar -xf - --strip-components=1 -C benchmarks/my_benchmark
 mkdir -p benchmarks/my_benchmark/model_inputs
 cp benchmarks/darcy_1d/model_inputs/darcy.toml benchmarks/my_benchmark/model_inputs/darcy.toml
 ```
 
-The demo links to the Darcy benchmark inputs. The commands above give your case its own editable copy. If you start with **Code → Download ZIP**, extract and copy `demo/`, remove `model_inputs/darcy.toml` from your copy, then copy in the file from `benchmarks/darcy_1d/model_inputs/` before editing. When ready to submit, clone your fork, create a branch as above, and copy the finished case to `benchmarks/my_benchmark/`. [GitHub’s download guide](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)
+The demo links to the Darcy benchmark inputs. The commands above give your case its own editable copy. To bring another case into the same checkout, run `git sparse-checkout add benchmarks/<case_name>` with its actual directory name.
+
+The **Code → Download ZIP** option includes the entire repository. If you use it, extract and copy `demo/`, then replace the copied input link with `benchmarks/darcy_1d/model_inputs/darcy.toml` before editing. When ready to submit, create a branch as above and copy the finished case to `benchmarks/my_benchmark/`. [GitHub’s download guide](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives)
 
 ## Build and test the case
 
