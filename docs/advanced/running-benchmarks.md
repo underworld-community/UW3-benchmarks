@@ -2,36 +2,19 @@
 
 ## Install Underworld3
 
+Choose an installation method from the upstream guide for the version you plan to use.
+
 ### Latest stable release
 
-Use the [latest stable release](https://github.com/underworldcode/underworld3/releases/latest) for normal benchmark work. Replace `RELEASE_TAG` with the tag shown on the release page, then clone Underworld3 in a separate directory.
-
-```bash
-git clone --branch RELEASE_TAG https://github.com/underworldcode/underworld3.git
-cd underworld3
-```
+[Stable installation options](https://github.com/underworldcode/underworld3/blob/main/docs/beginner/installation.md)
 
 ### Development branch
 
-Use the [`development` branch](https://github.com/underworldcode/underworld3/tree/development) to check compatibility with upcoming changes.
+[Development installation options](https://github.com/underworldcode/underworld3/blob/development/docs/beginner/installation.md)
 
-```bash
-git clone --branch development https://github.com/underworldcode/underworld3.git underworld3-development
-cd underworld3-development
-```
+With Underworld3 available in your environment, run the benchmark commands from the benchmark checkout.
 
-### Set up Pixi
-
-From the Underworld3 checkout, configure and activate the runtime environment.
-
-```bash
-./uw setup
-pixi shell -e runtime
-python -c 'import underworld3 as uw; print(uw.__version__, uw.__file__)'
-git rev-parse HEAD
-```
-
-Choose **Runtime** and answer **No** to adaptive mesh refinement for the demo. Record the Git revision with your results. In the activated shell, change to the benchmark checkout. [Underworld3 installation guide](https://underworld3.readthedocs.io/en/latest/beginner/installation.html)
+## Run benchmarks in a container
 
 The repository Dockerfile uses a pinned Underworld3 image. For JupyterLab in a container, run these commands from the benchmark checkout and open the token URL printed by Jupyter.
 
@@ -74,4 +57,4 @@ If the Pixi toolchain strips the explicit `libSystem` dependency and the loader 
 export LDFLAGS="${LDFLAGS//-Wl,-dead_strip_dylibs/} -Wl,-needed-lSystem"
 ```
 
-If the initial installation failed, enter the tagged Underworld3 checkout in that environment and rebuild with `python -m pip install . --no-build-isolation`. Apply the same flag change in the activated shell used to run the tests, since Underworld3 compiles solver kernels at runtime.
+Apply the same flag change in the activated shell used to run the tests, since Underworld3 compiles solver kernels at runtime.
