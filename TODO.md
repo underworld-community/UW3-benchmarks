@@ -35,14 +35,14 @@ UW3-benchmarks/
 
 **Progress.** All 19 legacy entry points have named case homes. Eighteen scripts route to v3.2.0 models with documented numerical checks, including variants that share a case. The thrust wedge is archived with a guarded output directory. Its yield law and reference keep it experimental. See the catalog for the difference between a passing verification variant and a published comparison.
 
-The local v3.2.0 suite passed 24 checks and skipped the archived thrust wedge. Darcy and SolCx passed both GitHub Actions pilots. The migrated suite uses one environment setup for all pull-request checks. Fork approval behavior and publication of per-case badges remain pending. The ASPECT-geometry sinking block passes an independent Fourier check, with a direct ASPECT run tracked below.
+The local v3.2.0 suite passed 24 checks and skipped the archived thrust wedge. Darcy and SolCx passed both GitHub Actions pilots. The migrated suite uses one environment setup for all pull-request checks. Fork approval behavior and publication of per-case badges remain pending. The direct equal-viscosity sinking-block comparison passed at 32 and 64 cells per side. Underworld3 and ASPECT center velocities agreed within 0.003%.
 
 ## 1. Inventory, organize, and migrate
 
 - [x] **Audit all 19 scripts**, including work in progress. Record the physics, geometry, published case or analytical reference, dependencies, measured quantities, and existing validation checks.
 - [x] **Place each case directly under `benchmarks/<benchmark-name>/`.** Use recognizable names and keep variants together under their published case IDs. Record experimental status in the catalog and case README. Map old paths to new ones and update links and commands as cases move.
 - [ ] **Pin and verify the Underworld3 environment.** Verify the setup from a clean installation, migrate obsolete APIs, and record separately whether each case runs and whether it reproduces the reference result.
-- [ ] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
+- [x] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 
 ## 2. Build the starter benchmark in `demo/`
 

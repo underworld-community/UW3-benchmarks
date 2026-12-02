@@ -68,7 +68,16 @@ multiples of 10 for an aligned legacy refinement sequence.
 
 ## Reproduce the ASPECT comparison
 
-A direct ASPECT result is pending. Run **Sinking-block ASPECT comparison**
+The [first direct comparison run](https://github.com/gthyagi/UW3-benchmarks/actions/runs/46820629717) used ASPECT 3.2.0-pre at source commit `30eb77ee5da186137d436dbad35c6cb3cab64b69`. Underworld3 used v3.2.0 at `561e3829398744a77f6b6c3a78f25437f88eba80`. Both runs use the equal-viscosity ASPECT geometry above. The Fourier reference is −3.96534906598 × 10⁻¹⁰ m/s.
+
+| Cells per side | Underworld3 center velocity (m/s) | ASPECT center velocity (m/s, as printed) |
+| ---: | ---: | ---: |
+| 32 | −3.96536081807 × 10⁻¹⁰ | −3.96528 × 10⁻¹⁰ |
+| 64 | −3.96534992169 × 10⁻¹⁰ | −3.96535 × 10⁻¹⁰ |
+
+The measured center velocities agree within 0.003% on both meshes. At 64 cells the reported ASPECT precision limits a finer comparison.
+
+Run **Sinking-block ASPECT comparison**
 from the GitHub Actions tab. This manual workflow runs the official
 `ghcr.io/geodynamics/aspect` image by digest and records the packaged binary
 version and source commit in its log. The image build clones ASPECT during

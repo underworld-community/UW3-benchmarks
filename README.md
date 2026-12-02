@@ -39,7 +39,7 @@ For the container alternative, build the repository image with `docker build -t 
 | Thermal convection | [Free-slip boundary experiment](benchmarks/annulus-free-slip/) | Annulus | Fixed-wall verification; moving surface unresolved | Experimental |
 | Stokes flow | [SolCx](benchmarks/solcx/) | Cartesian | Analytical SolCx velocity and pressure | Migrated |
 | Stokes flow | [Stokes sinker](benchmarks/stokes-sinker/) | Cartesian | Independent bounded-domain, equal-viscosity sinking speed | Migrated; original-contrast reference pending |
-| Stokes flow | [Sinking block](benchmarks/sinking-block/) | Cartesian | Independent Fourier reference for legacy and ASPECT geometry | Migrated; direct ASPECT run pending |
+| Stokes flow | [Sinking block](benchmarks/sinking-block/) | Cartesian | Independent Fourier reference and direct ASPECT comparison for equal viscosities | Migrated |
 | Ice flow | [Ice sheet experiment B](benchmarks/ismip-hom-b/) | Cartesian | Analytical flat-slab flow; Sachau et al. Experiment B | Partial |
 | Deformation | [Slab detachment](benchmarks/slab-detachment/) | Cartesian | Initial width, symmetry, and first-step thinning; published curve pending | Partial |
 | Deformation | [Spiegelman notch localization](benchmarks/spiegelman-notch/) | Cartesian; Gmsh | Linear initialization; published strain localization | Partial |
