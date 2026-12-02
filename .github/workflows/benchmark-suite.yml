@@ -17,3 +17,9 @@ jobs:
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
       benchmark: suite
+  submission:
+    name: Benchmark submission
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/benchmark-pytest.yml
+    with:
+      benchmark: submission

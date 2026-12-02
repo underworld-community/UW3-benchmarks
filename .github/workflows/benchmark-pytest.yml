@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       benchmark:
-        description: Directory name under benchmarks/, suite for all migrated checks, or mpi-pilot for the MPI checks
+        description: Case directory, suite, mpi-pilot, or submission for a pull request's new benchmarks
         required: true
         type: string
       upstream-ref:
@@ -29,6 +29,15 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.benchmark == 'submission' && 2 || 1 }}
+
+      - name: Check whether the submission needs the Stable runtime
+        if: inputs.benchmark == 'submission'
+        id: submission
+        run: |
+          # On pull_request, checkout uses the PR merge commit. Its first parent is the base.
+          needs_runtime=$(python3 .github/scripts/check_benchmark_submission.py --base HEAD^1 --plan)
+          printf 'needs-runtime=%s\n' "$needs_runtime" >> "$GITHUB_OUTPUT"
 
       - name: Validate inputs
         id: config
@@ -37,7 +46,7 @@ jobs:
           BENCHMARK: ${{ inputs.benchmark }}
           REQUESTED_REF: ${{ inputs.upstream-ref }}
         run: |
-          if [[ "$BENCHMARK" != suite && "$BENCHMARK" != mpi-pilot ]] &&
+          if [[ "$BENCHMARK" != suite && "$BENCHMARK" != mpi-pilot && "$BENCHMARK" != submission ]] &&
              [[ ! "$BENCHMARK" =~ ^[a-z0-9][a-z0-9_-]*$ || ! -d "benchmarks/$BENCHMARK" ]]; then
             echo 'Benchmark directory is invalid or missing.' >&2
             exit 1
@@ -56,6 +65,7 @@ jobs:
           printf 'ref=%s\n' "$upstream_ref" >> "$GITHUB_OUTPUT"
 
       - name: Check out Underworld3
+        if: inputs.benchmark != 'submission' || steps.submission.outputs.needs-runtime == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: underworldcode/underworld3
@@ -64,6 +74,7 @@ jobs:
           persist-credentials: false
 
       - name: Record and verify revisions
+        if: inputs.benchmark != 'submission' || steps.submission.outputs.needs-runtime == 'true'
         shell: bash
         env:
           UPSTREAM_REF: ${{ steps.config.outputs.ref }}
@@ -83,6 +94,7 @@ jobs:
           fi
 
       - name: Install the locked Underworld3 environment
+        if: inputs.benchmark != 'submission' || steps.submission.outputs.needs-runtime == 'true'
         uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
         with:
           pixi-version: v0.66.0
@@ -92,12 +104,15 @@ jobs:
           cache: false
 
       - name: Build Underworld3 and check import
+        if: inputs.benchmark != 'submission' || steps.submission.outputs.needs-runtime == 'true'
+        id: build
         working-directory: uw3-runtime
         run: |
           pixi run --frozen -e dev build
           pixi run --frozen -e dev python -X faulthandler -c "import underworld3; print(underworld3.__version__)"
 
       - name: Run case pytest checks
+        if: inputs.benchmark != 'submission'
         id: pytest
         env:
           BENCHMARK: ${{ inputs.benchmark }}
@@ -114,7 +129,7 @@ jobs:
             --junitxml="$RUNNER_TEMP/benchmark-pytest.xml"
 
       - name: Summarize result
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.benchmark != 'submission' }}
         env:
           PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
         run: |
@@ -171,10 +186,22 @@ jobs:
           PY
 
       - name: Upload pytest report
-        if: ${{ !cancelled() && steps.pytest.outcome != 'skipped' }}
+        if: ${{ !cancelled() && inputs.benchmark != 'submission' && steps.pytest.outcome != 'skipped' }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: pytest-${{ inputs.benchmark }}
           path: ${{ runner.temp }}/benchmark-pytest.xml
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Report benchmark submission requirements and test results
+        if: ${{ !cancelled() && inputs.benchmark == 'submission' }}
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          pytest_command=()
+          if [[ "$BUILD_OUTCOME" == success ]]; then
+            pytest_command=(pixi run --frozen --manifest-path uw3-runtime/pixi.toml -e dev python -m pytest)
+          fi
+          python3 .github/scripts/check_benchmark_submission.py \
+            --base HEAD^1 --summary "$GITHUB_STEP_SUMMARY" -- "${pytest_command[@]}"

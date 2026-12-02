@@ -75,7 +75,7 @@ This copies the tracked demo files into your new case, including the example mod
 
 ### 2. Develop and test the case locally
 
-Activate the Underworld3 environment from [Getting Started](#getting-started). Use the [Darcy demo](demo/README.md) to learn the workflow, then replace the example scripts, inputs, plots, and assertions with those for your own case. Use paths relative to your case and update any demo commands or links in the copied README.
+Activate the Underworld3 environment from [Getting Started](#getting-started). Use the [Darcy demo](demo/README.md) to learn the workflow, then replace the example scripts, inputs, plots, and assertions with those for your own case. The demo runner and plotting script both reference `benchmarks/darcy_1d/`. Update those references for your model, and update the demo commands and links in the copied README.
 
 - In the case `README.md`, explain what Underworld3 is reproducing, cite the original publication or reference solution, and document the model inputs, run and plot commands, and the expected results and tolerances.
 - Put the model in `benchmark_scripts/`, editable parameters in `model_inputs/`, and plotting code in `postprocessing/`. Add a meaningful numerical check in `tests/serial/test_NNNN_description.py`. If the case claims MPI support, add and run a `tests/parallel/ptest_NNNN_description.py` check. Otherwise, document parallel coverage in `tests/parallel/README.md`.
@@ -97,6 +97,8 @@ git push -u origin add_my_benchmark
 ```
 
 On GitHub, open a pull request with `gthyagi/UW3-benchmarks:main` as the **base** and `YOUR_GITHUB_USERNAME/UW3-benchmarks:add_my_benchmark` as the **compare** branch. Include the reference, what you verified, the Underworld3 version, and the test commands and results. Check the PR’s **Checks** tab for the Stable pytest result. If a check fails, push the fix to the same branch to update the PR. First-time contributors may need a maintainer to approve the workflow run. [GitHub’s guide to pull requests from forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork)
+
+Complete the PR template’s new benchmark checklist. Open the **Benchmark submission** job summary for missing files, layout problems, and per-case serial and MPI pytest results. Each new case needs at least one passing serial test. If you supply MPI tests, at least one must pass and any test failure fails the check.
 
 ## Developer Documentation
 
