@@ -13,21 +13,6 @@ import sympy
 import underworld3 as uw
 # -
 
-# + tags=["active-ipynb"]
-# # Locate the case when running from the script directory, case, or repository root.
-# for directory in (
-#     Path.cwd(),
-#     Path("benchmark_scripts"),
-#     Path("benchmarks/darcy_1d/benchmark_scripts"),
-# ):
-#     script = directory / "darcy_1d.py"
-#     if script.is_file():
-#         __file__ = str(script.resolve())
-#         break
-# else:
-#     raise FileNotFoundError("Open the notebook from the script, case, or repository directory.")
-# -
-
 # ## Choose the benchmark inputs
 #
 # The default run is pressure-driven. Resolution is the number of cells per
@@ -58,11 +43,17 @@ bottom, top = params.uw_bottom, params.uw_top
 interface = params.uw_interface
 k_lower, k_upper = params.uw_k_lower, params.uw_k_upper
 pressure_drop = params.uw_pressure_drop
+
+# From a notebook, paths are relative to the kernel's working directory.
+case_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+if case_dir.name == "benchmark_scripts":
+    case_dir = case_dir.parent
+elif (case_dir / "benchmarks" / "darcy_1d").is_dir():
+    case_dir = case_dir / "benchmarks" / "darcy_1d"
+figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
 # -
 
 # + tags=["active-py"]
-case_dir = Path(__file__).resolve().parents[1]
-figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
 csv_path = None
 if __name__ == "__main__":
     import argparse
@@ -247,13 +238,6 @@ if max_pressure_error > 1.0e-2 or not np.isfinite(max_pressure_error):
 # Save the pressure and flux comparison locally. The Python entry point can
 # also export the sampled profiles as CSV.
 
-# + tags=["active-ipynb"]
-# from IPython.display import SVG, display
-#
-# case_dir = Path(__file__).resolve().parents[1]
-# figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
-# -
-
 # +
 if uw.mpi.rank == 0 and figure_path is not None:
     plot_profile = run_path(str(case_dir / "postprocessing" / "plot_darcy_1d.py"))["plot_profile"]
@@ -262,6 +246,8 @@ if uw.mpi.rank == 0 and figure_path is not None:
 # -
 
 # + tags=["active-ipynb"]
+# from IPython.display import SVG, display
+#
 # if uw.mpi.rank == 0:
 #     display(SVG(filename=str(figure_path)))
 # -

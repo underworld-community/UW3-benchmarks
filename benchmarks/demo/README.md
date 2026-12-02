@@ -38,4 +38,4 @@ To check figure generation on two ranks, run `python -m pytest -q tests/parallel
 
 **Keep raw model output local.** Do not commit `.h5` or `.hdf5` files or upload them as GitHub Actions artifacts.
 
-To create your own benchmark, copy this folder and adapt its model, inputs, plotter, and tests. [Contribution guide](https://github.com/gthyagi/UW3-benchmarks/blob/main/CONTRIBUTING.md)
+To create your own benchmark, copy this folder and adapt its model, inputs, plotter, and tests. Open a copied notebook from its own case directory or its `benchmark_scripts/` directory. [Contribution guide](https://github.com/gthyagi/UW3-benchmarks/blob/main/CONTRIBUTING.md)

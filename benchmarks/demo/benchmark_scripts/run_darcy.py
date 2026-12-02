@@ -17,24 +17,6 @@
 #
 # See the [case README](../README.md) for the reference and validation scope.
 
-# ## Notebook location
-#
-# Run from the script directory, the case directory, or the repository root.
-# Set `case_name` to your folder name when running a copy from the repository root.
-
-# + tags=["active-ipynb"]
-# from pathlib import Path
-#
-# case_name = 'demo'
-# for directory in (Path.cwd(), Path('benchmark_scripts'), Path('benchmarks') / case_name / 'benchmark_scripts'):
-#     notebook_path = directory / 'run_darcy.py'
-#     if notebook_path.is_file():
-#         __file__ = str(notebook_path.resolve())
-#         break
-# else:
-#     raise FileNotFoundError('Open this notebook from the script, case, or repository directory.')
-# -
-
 # ## Imports
 
 # +
@@ -50,7 +32,12 @@ import sympy
 import underworld3 as uw
 
 
-CASE = Path(__file__).resolve().parents[1]
+# From a notebook, paths are relative to the kernel's working directory.
+CASE = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+if CASE.name == "benchmark_scripts":
+    CASE = CASE.parent
+elif (CASE / "benchmarks" / "demo").is_dir():
+    CASE = CASE / "benchmarks" / "demo"
 DEFAULT_FIGURE = CASE / "output" / "figures" / "darcy_profile.svg"
 # -
 

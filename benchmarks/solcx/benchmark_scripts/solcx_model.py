@@ -13,20 +13,6 @@ import sympy
 import underworld3 as uw
 # -
 
-# + tags=["active-ipynb"]
-# for directory in (
-#     Path.cwd(),
-#     Path("benchmark_scripts"),
-#     Path("benchmarks/solcx/benchmark_scripts"),
-# ):
-#     script = directory / "solcx_model.py"
-#     if script.is_file():
-#         __file__ = str(script.resolve())
-#         break
-# else:
-#     raise FileNotFoundError("Open this notebook from the script, case, or repository directory.")
-# -
-
 # ## Benchmark inputs
 #
 # The notebook starts with the original 64-by-64 mesh. Use `"8,16,32,64"`
@@ -39,7 +25,12 @@ refinement_resolutions = "8,16,32,64"
 iterative = False
 show_plot = False  # Show the optional field views when running on one rank.
 
-case_dir = Path(__file__).resolve().parents[1]
+# From a notebook, paths are relative to the kernel's working directory.
+case_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+if case_dir.name == "benchmark_scripts":
+    case_dir = case_dir.parent
+elif (case_dir / "benchmarks" / "solcx").is_dir():
+    case_dir = case_dir / "benchmarks" / "solcx"
 figure_path = case_dir / "output" / "figures" / "refinement.png"
 # -
 
