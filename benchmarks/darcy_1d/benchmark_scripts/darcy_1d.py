@@ -104,28 +104,6 @@ if __name__ == "__main__" and "__file__" in globals():
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
 
 # %% [markdown]
-# ### Validate Inputs
-#
-# Check the same settings whether they came from the notebook or the CLI.
-
-# %%
-if params.uw_resolution <= 0:
-    raise ValueError("Mesh resolution must be positive.")
-if params.uw_mesh not in ("simplex", "quad"):
-    raise ValueError("Mesh type must be simplex or quad.")
-if params.uw_permeability not in ("piecewise", "swarm"):
-    raise ValueError("Permeability representation must be piecewise or swarm.")
-if not (
-    -np.inf < params.uw_left < params.uw_right < np.inf
-    and -np.inf < params.uw_bottom < params.uw_top < np.inf
-):
-    raise ValueError("Domain bounds must be finite and ordered.")
-if not params.uw_bottom < params.uw_interface < params.uw_top:
-    raise ValueError("The interface must lie strictly between the bottom and top of the domain.")
-if not (0.0 < params.uw_k_lower < np.inf and 0.0 < params.uw_k_upper < np.inf):
-    raise ValueError("Both layer permeabilities must be finite and positive.")
-
-# %% [markdown]
 # ### Create Mesh
 #
 # Set the named model as active before creating the mesh and fields.
