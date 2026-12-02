@@ -30,7 +30,7 @@ For the container alternative, build the repository image with `docker build -t 
 | Porous flow and heat transport | [Groundwater and thermal coupling](benchmarks/groundwater-heat/) | Cartesian | Analytical Darcy flux and uniform-column temperature | Migrated |
 | Heat transport | [Transient diffusion](benchmarks/diffusion/) | Cartesian | Analytical sine-series temperature profile | Migrated |
 | Heat transport | [Advecting hot pipe](Working/Cartesian/Ex_AdvDiff-hot_pipe.py) | Cartesian | Independent numerical 1D transport profile | Pending |
-| Heat transport | [Rotating cone](Working/Cartesian/Ex_AdvDiff_rotatingCone.py) | Cartesian | Tracer or temperature profile after rotation | Pending |
+| Heat transport | [Rotating cone](benchmarks/rotating-cone/) | Cartesian | Temperature profile, centroid, and heat conservation | Migrated |
 | Thermal convection | [Blankenbach SLCN convection](Working/Cartesian/Ex_ConvectionSLCN_Cartesian_benchmark.py) | Cartesian | Blankenbach et al.; Nusselt number and velocities | Pending |
 | Thermal convection | [King TALA convection](Working/Cartesian/Ex_Convection_TALA_benchmark.py) | Cartesian | King et al.; convection diagnostics | Pending |
 | Thermal convection | [King EBA variant](WIP/Cartesian/Ex_Convection_EBA_benchmark.py) | Cartesian | King et al.; convection diagnostics | Experimental |
@@ -38,7 +38,7 @@ For the container alternative, build the repository image with `docker build -t 
 | Thermal convection | [Bunge annulus convection](Working/Annulus/Ex_Convection_Annulus_benchmark_scaled.py) | Annulus | Bunge et al.; mantle convection regimes | Pending |
 | Thermal convection | [Free-slip boundary experiment](WIP/Annulus/Ex_Convection_FS_Boundary.py) | Annulus | Convection and boundary diagnostics; reference to establish | Experimental |
 | Stokes flow | [SolCx](benchmarks/solcx/) | Cartesian | Analytical SolCx velocity and pressure | Migrated |
-| Stokes flow | [Stokes sinker](Working/Cartesian/Ex_Stokes_Sinker_benchmark.py) | Cartesian | Analytical sinking speed | Pending |
+| Stokes flow | [Stokes sinker](benchmarks/stokes-sinker/) | Cartesian | Independent bounded-domain, equal-viscosity sinking speed | Migrated; original-contrast reference pending |
 | Stokes flow | [Sinking block](benchmarks/sinking-block/) | Cartesian | Independent Fourier reference for legacy and ASPECT geometry | Migrated; direct ASPECT run pending |
 | Ice flow | [Ice sheet experiment B](Working/Cartesian/Ex_ice_BM-sachau_expB_2D.py) | Cartesian | Sachau et al.; surface velocity profile | Pending |
 | Deformation | [Slab detachment](Working/Cartesian/Ex_NL_Viscous_slabDetachment.py) | Cartesian | Schmalholz and Glerum et al.; neck width over time | Pending |
