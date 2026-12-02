@@ -37,18 +37,17 @@ params = uw.Params(
     uw_k_upper=1.0,
     uw_pressure_drop=0.5,  # Pressure is zero at the top.
 )
-# From a notebook, paths are relative to the kernel's working directory.
+
+# %%
 case_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 if case_dir.name == "benchmark_scripts":
     case_dir = case_dir.parent
-elif (case_dir / "benchmarks" / "darcy_1d").is_dir():
-    case_dir = case_dir / "benchmarks" / "darcy_1d"
+elif (case_dir / "benchmarks/darcy_1d").is_dir():
+    case_dir /= "benchmarks/darcy_1d"
 figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
 
-# %%
-running_as_script = __name__ == "__main__" and "__file__" in globals()
 csv_path = None
-if running_as_script:
+if __name__ == "__main__" and "__file__" in globals():
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
 
@@ -250,7 +249,7 @@ if uw.mpi.rank == 0 and figure_path is not None:
     plot_profile(profile, figure_path, interface=params.uw_interface)
 
 # %%
-if running_as_script and uw.mpi.rank == 0 and csv_path is not None:
+if csv_path is not None and uw.mpi.rank == 0:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(
         csv_path, profile, delimiter=",", comments="",
