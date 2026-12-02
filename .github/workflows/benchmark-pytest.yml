@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       benchmark:
-        description: Directory name under benchmarks/
+        description: Directory name under benchmarks/, or suite for all migrated checks
         required: true
         type: string
       upstream-ref:
@@ -37,7 +37,8 @@ jobs:
           BENCHMARK: ${{ inputs.benchmark }}
           REQUESTED_REF: ${{ inputs.upstream-ref }}
         run: |
-          if [[ ! "$BENCHMARK" =~ ^[a-z0-9][a-z0-9-]*$ || ! -d "benchmarks/$BENCHMARK" ]]; then
+          if [[ "$BENCHMARK" != suite ]] &&
+             [[ ! "$BENCHMARK" =~ ^[a-z0-9][a-z0-9-]*$ || ! -d "benchmarks/$BENCHMARK" ]]; then
             echo 'Benchmark directory is invalid or missing.' >&2
             exit 1
           fi
@@ -101,8 +102,13 @@ jobs:
         env:
           BENCHMARK: ${{ inputs.benchmark }}
         run: |
+          if [[ "$BENCHMARK" == suite ]]; then
+            targets=("$GITHUB_WORKSPACE/benchmarks" "$GITHUB_WORKSPACE/demo")
+          else
+            targets=("$GITHUB_WORKSPACE/benchmarks/$BENCHMARK")
+          fi
           pixi run --frozen --manifest-path uw3-runtime/pixi.toml -e dev \
-            python -m pytest -q -ra --tb=short "$GITHUB_WORKSPACE/benchmarks/$BENCHMARK" \
+            python -m pytest -q -ra --tb=short "${targets[@]}" \
             --junitxml="$RUNNER_TEMP/benchmark-pytest.xml"
 
       - name: Summarize result

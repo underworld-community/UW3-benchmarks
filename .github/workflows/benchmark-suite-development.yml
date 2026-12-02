@@ -1,0 +1,21 @@
+name: Migrated benchmark suite Development
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  development:
+    name: Migrated suite Development
+    uses: ./.github/workflows/benchmark-pytest.yml
+    with:
+      benchmark: suite
+      upstream-ref: development

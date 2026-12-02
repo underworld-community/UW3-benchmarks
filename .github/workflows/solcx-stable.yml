@@ -1,9 +1,12 @@
 name: SolCx Stable
 
 on:
-  pull_request:
   push:
     branches: ['**']
+    paths:
+      - 'benchmarks/solcx/**'
+      - '.github/workflows/solcx-stable.yml'
+      - '.github/workflows/benchmark-pytest.yml'
 
 permissions:
   contents: read
@@ -15,8 +18,8 @@ concurrency:
 jobs:
   benchmark:
     name: SolCx Stable
-    # Keep the pull-request check present on every PR. Push runs refresh the badge.
-    if: github.event_name == 'pull_request' || github.ref_name == github.event.repository.default_branch
+    # The suite handles PRs in one environment. This run refreshes case status.
+    if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
       benchmark: solcx

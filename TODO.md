@@ -33,7 +33,7 @@ UW3-benchmarks/
     └── workflows/
 ```
 
-**Progress.** Darcy, SolCx, diffusion, groundwater and heat, sinking block, hot pipe, rotating cone, and Stokes sinker have passing local numerical checks on v3.2.0. The ASPECT-geometry sinking block has an independent Fourier reference. A direct ASPECT run is pending. The Darcy demo also passes its command-line check. Stable, Development, and custom-revision workflows are piloted for the two cases. Both Stable pilots passed on GitHub. Development runs, fork approval behavior, and badges still need verification.
+**Progress.** Darcy, SolCx, diffusion, groundwater and heat, sinking block, hot pipe, rotating cone, and Stokes sinker have passing local numerical checks on v3.2.0. The ASPECT-geometry sinking block has an independent Fourier reference. A direct ASPECT run is pending. The Darcy demo also passes its command-line check. Blankenbach, King TALA and EBA, Bunge annulus, ice, brick, and Spiegelman have passing checks for documented verification variants. The full scientific comparisons remain open. Stable, Development, and custom-revision workflows are piloted for the two cases. Both Stable pilots passed on GitHub. The migrated suite uses a single setup for all pull-request checks. Development runs, fork approval behavior, and badges still need verification.
 
 ## 1. Inventory, organize, and migrate
 

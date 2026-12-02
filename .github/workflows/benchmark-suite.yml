@@ -1,0 +1,19 @@
+name: Migrated benchmark suite
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stable:
+    name: Migrated suite Stable
+    uses: ./.github/workflows/benchmark-pytest.yml
+    with:
+      benchmark: suite

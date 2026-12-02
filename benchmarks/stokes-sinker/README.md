@@ -57,3 +57,7 @@ the legacy center velocity was −0.0265653 and its height fell from 0.7 to
 0.652393. The legacy test limits the horizontal center velocity to 0.1%
 of the vertical speed and the horizontal drift after one step to 0.0001
 in a domain two units wide.
+
+At the original 128 × 128 resolution, the legacy run measured −0.027014
+initial vertical velocity and a final tracer height of 0.691268 after one
+step. The timestep is based on mesh size and flow speed.
