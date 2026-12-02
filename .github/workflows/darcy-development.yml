@@ -16,5 +16,5 @@ jobs:
   benchmark:
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
-      benchmark: darcy-1d
+      benchmark: darcy_1d
       upstream-ref: development

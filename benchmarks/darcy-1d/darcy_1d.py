@@ -1,16 +1,13 @@
-"""Run the benchmark from its original command-line path."""
+"""Compatibility launcher for the former Darcy case directory."""
 
 from pathlib import Path
 from runpy import run_path
 
 
-_script = Path(__file__).resolve().parent / "benchmark_scripts" / "darcy_1d.py"
-_model = run_path(str(_script))
-solve = _model["solve"]
-
-
-def main():
-    _model["main"](legacy=True)
+_script = Path(__file__).resolve().parents[1] / "darcy_1d" / "darcy_1d.py"
+_original = run_path(str(_script))
+main = _original["main"]
+solve = _original["solve"]
 
 
 if __name__ == "__main__":

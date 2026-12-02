@@ -4,6 +4,10 @@ from pathlib import Path
 from runpy import run_path
 
 import numpy as np
+import pytest
+
+
+pytestmark = pytest.mark.level_2
 
 
 def test_demo_matches_analytical_pressure_and_generates_figure(tmp_path, monkeypatch):
@@ -12,7 +16,7 @@ def test_demo_matches_analytical_pressure_and_generates_figure(tmp_path, monkeyp
 
     demo = Path(__file__).resolve().parents[2]
     runner = run_path(str(demo / "benchmark_scripts" / "run_darcy.py"))
-    inputs = runner["read_inputs"](demo / "model-inputs" / "darcy.toml")
+    inputs = runner["read_inputs"](demo / "model_inputs" / "darcy.toml")
     figure = tmp_path / "figures" / "darcy.svg"
     profile = runner["run_demo"](inputs, figure)
 

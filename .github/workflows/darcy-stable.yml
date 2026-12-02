@@ -4,7 +4,7 @@ on:
   push:
     branches: ['**']
     paths:
-      - 'benchmarks/darcy-1d/**'
+      - 'benchmarks/darcy_1d/**'
       - '.github/workflows/darcy-stable.yml'
       - '.github/workflows/benchmark-pytest.yml'
 
@@ -22,4 +22,4 @@ jobs:
     if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/benchmark-pytest.yml
     with:
-      benchmark: darcy-1d
+      benchmark: darcy_1d

@@ -12,6 +12,7 @@ import pytest
 DEMO = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.level_2
 def test_demo_writes_one_figure_on_two_ranks(tmp_path):
     launcher = shutil.which("mpiexec")
     if launcher is None:
@@ -25,7 +26,7 @@ def test_demo_writes_one_figure_on_two_ranks(tmp_path):
             "assert MPI.COMM_WORLD.Get_size() == 2; "
             "sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')",
             str(DEMO / "benchmark_scripts" / "run_darcy.py"),
-            "--inputs", str(DEMO / "model-inputs" / "darcy.toml"),
+            "--inputs", str(DEMO / "model_inputs" / "darcy.toml"),
             "--output", str(figure),
         ],
         cwd=tmp_path,

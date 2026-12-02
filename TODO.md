@@ -14,10 +14,10 @@ UW3-benchmarks/
 │   ├── benchmark_scripts/
 │   ├── tests/
 │   ├── postprocessing/
-│   ├── model-inputs/
+│   ├── model_inputs/
 │   └── output/                   # Local figures and reports
 ├── benchmarks/
-│   ├── darcy-1d/
+│   ├── darcy_1d/
 │   ├── solcx/
 │   ├── sinking-block/
 │   ├── blankenbach-convection/
@@ -42,7 +42,7 @@ The local v3.2.0 suite, the [full Stable suite](https://github.com/gthyagi/UW3-b
 ## 1. Inventory, organize, and migrate
 
 - [x] **Audit all 19 scripts**, including work in progress. Record the physics, geometry, published case or analytical reference, dependencies, measured quantities, and existing validation checks.
-- [x] **Place each case directly under `benchmarks/<benchmark-name>/`.** Use recognizable names and keep variants together under their published case IDs. Record experimental status in the catalog and case README. Map old paths to new ones and update links and commands as cases move.
+- [x] **Place each case directly under `benchmarks/<benchmark_name>/`.** Use recognizable names and keep variants together under their published case IDs. Record experimental status in the catalog and case README. Map old paths to new ones and update links and commands as cases move.
 - [ ] **Pin and verify the Underworld3 environment.** Verify the setup from a clean installation, migrate obsolete APIs, and record separately whether each case runs and whether it reproduces the reference result.
 - [x] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 

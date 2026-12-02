@@ -13,7 +13,7 @@ python -m pytest -q benchmarks demo
 For one case, point pytest at its directory:
 
 ```bash
-python -m pytest -q benchmarks/darcy-1d
+python -m pytest -q benchmarks/darcy_1d
 ```
 
 For a full case or mesh-refinement study, select the resolutions documented in the case README. Use a separate output directory or file name per run. Record the case variant, mesh size, solver options, benchmark commit, Underworld3 revision, and MPI rank count. Plot the numerical error against mesh size and compare with the expected convergence rate where the reference defines one.

@@ -2,6 +2,10 @@ from pathlib import Path
 from runpy import run_path
 
 import numpy as np
+import pytest
+
+pytestmark = pytest.mark.level_3
+
 
 MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "darcy_1d.py"
 solve = run_path(str(MODEL))["solve"]

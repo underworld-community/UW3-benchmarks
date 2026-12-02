@@ -26,7 +26,7 @@ For the container alternative, build the repository image with `docker build -t 
 
 | Physics | Benchmark | Geometry | Reference or comparison | Status |
 | --- | --- | --- | --- | --- |
-| Porous flow | [1D layered Darcy flow](benchmarks/darcy-1d/) | Cartesian; 1D profile in 2D | Piecewise analytical pressure | Migrated |
+| Porous flow | [1D layered Darcy flow](benchmarks/darcy_1d/) | Cartesian; 1D profile in 2D | Piecewise analytical pressure | Migrated |
 | Porous flow and heat transport | [Groundwater and thermal coupling](benchmarks/groundwater-heat/) | Cartesian | Analytical Darcy flux and uniform-column temperature | Migrated |
 | Heat transport | [Transient diffusion](benchmarks/diffusion/) | Cartesian | Analytical sine-series temperature profile | Migrated |
 | Heat transport | [Advecting hot pipe](Working/Cartesian/Ex_AdvDiff-hot_pipe.py) | Cartesian | Independent numerical 1D transport profile | Pending |
@@ -48,7 +48,14 @@ For the container alternative, build the repository image with `docker build -t 
 
 ## Advanced Usage
 
-See the [Stable suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml) and [Development suite](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml) on GitHub for CI results. See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
+| Underworld3 branch | Pytest |
+| --- | --- |
+| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [Stable results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite.yml) |
+| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [Development results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/benchmark-suite-development.yml) |
+
+Stable results use the pinned v3.2.0 release.
+
+See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
 
 ## Developer Documentation
 

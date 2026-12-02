@@ -92,7 +92,7 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
 
 def main(*, legacy=False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model-inputs" / "darcy.toml")
+    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "darcy.toml")
     parser.add_argument("--resolution", type=int, help="Elements per side or inverse cell size")
     parser.add_argument("--mesh", choices=("simplex", "quad"))
     parser.add_argument("--permeability", default="piecewise", choices=("piecewise", "swarm"))
@@ -100,7 +100,7 @@ def main(*, legacy=False):
     parser.add_argument("--output", default=Path("darcy-profile.csv") if legacy else None,
                         type=Path, help="Optional CSV export")
     parser.add_argument("--figure", type=Path, default=None if legacy else
-                        CASE / "output" / "figures" / "darcy-profile.svg")
+                        CASE / "output" / "figures" / "darcy_profile.svg")
     args = parser.parse_args()
     try:
         settings = read_inputs(args.inputs) if args.inputs else {}

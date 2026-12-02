@@ -81,7 +81,7 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
 
 def main(*, legacy=False) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model-inputs" / "solcx.toml")
+    parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "solcx.toml")
     parser.add_argument("--resolution", type=int, nargs="+")
     parser.add_argument("--output", type=Path, help="Optional CSV path for the error metrics")
     parser.add_argument("--figure", type=Path, default=None if legacy else

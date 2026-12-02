@@ -1,6 +1,6 @@
 # Benchmark guidelines
 
-A benchmark tests a specific numerical claim. Give each case a stable name and a directory under `benchmarks/<benchmark-name>/`. Use the [Darcy flow demo](../../../demo/README.md) as a worked example. Keep variants of one problem with that case and identify them by their published names or case IDs.
+A benchmark tests a specific numerical claim. Give each case a stable name and a directory under `benchmarks/<benchmark_name>/`. Use the [Darcy flow demo](../../../demo/README.md) as a worked example. Keep variants of one problem with that case and identify them by their published names or case IDs.
 
 ## What to include
 
@@ -11,6 +11,12 @@ A benchmark tests a specific numerical claim. Give each case a stable name and a
 - **Numerical tests.** Run the same model as the documented workflow in at least one named, headless pytest with a meaningful numerical assertion. Keep test outputs in a temporary directory. A failure should show the measured value, expected value, and tolerance.
 
 For a mesh refinement study, report the metric and error at each mesh size and compare the trend with the expected order when it is known. Include the full study separately from the fast test. ASPECT's Blankenbach case illustrates how reference data, diagnostics, and convergence plots fit together. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
+
+## Naming and pytest
+
+Use underscores between words in new benchmark directory names and Python filenames, for example `darcy_1d/model_inputs/`. Keep existing launcher paths when reorganizing a case.
+
+Use `test_NNNN_description.py` for serial tests and `ptest_NNNN_description.py` for opt-in parallel checks. Reuse the upstream topic number when the case corresponds to an Underworld3 test. Mark integration and regression checks `level_2` and solver and physics checks `level_3` as appropriate. Use pytest fixtures for temporary output and setup. Routine collection finds `test_*.py`; pass the `ptest_*.py` path explicitly for a comparison that launches its own MPI ranks. [Underworld3 testing conventions](https://github.com/underworldcode/underworld3/blob/v3.2.0/docs/developer/UW3_Style_and_Patterns_Guide.md#test-files)
 
 ## Review and report results
 

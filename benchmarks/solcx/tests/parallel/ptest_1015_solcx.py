@@ -4,12 +4,14 @@ from pathlib import Path
 from runpy import run_path
 
 import numpy as np
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[4]
 run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_model"]
 
 
+@pytest.mark.level_2
 def test_solcx_errors_converge_on_two_ranks(tmp_path):
     args = ["--resolution", "8", "16", "--iterative"]
     serial = run_model("solcx", "solcx_model.py", args, tmp_path, ranks=1)

@@ -30,11 +30,12 @@ output/
 !/benchmarks/solcx/output/
 /benchmarks/solcx/output/*
 !/benchmarks/solcx/output/README.md
-!/benchmarks/darcy-1d/output/
-/benchmarks/darcy-1d/output/*
-!/benchmarks/darcy-1d/output/README.md
+!/benchmarks/darcy_1d/output/
+/benchmarks/darcy_1d/output/*
+!/benchmarks/darcy_1d/output/README.md
 darcy-profile.csv
 darcy-profile.svg
+darcy_profile.svg
 diffusion-profile.csv
 diffusion-profile.svg
 groundwater-heat.csv

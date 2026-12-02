@@ -1,6 +1,11 @@
 # SolCx Stokes benchmark
 
-CI reports: [Stable](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-stable.yml) · [Development](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-development.yml)
+| Underworld3 branch | Pytest |
+| --- | --- |
+| [Stable branch](https://github.com/underworldcode/underworld3/tree/main) | [Stable results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-stable.yml) |
+| [Development branch](https://github.com/underworldcode/underworld3/tree/development) | [Development results](https://github.com/gthyagi/UW3-benchmarks/actions/workflows/solcx-development.yml) |
+
+Stable results use the pinned [v3.2.0 release](https://github.com/underworldcode/underworld3/releases/tag/v3.2.0).
 
 SolCx measures how accurately the Stokes solver handles a sharp lateral
 viscosity jump. The two-dimensional nondimensional domain is the unit square.
@@ -26,11 +31,11 @@ field because pressure is defined up to a constant.
 From the repository root in the supported Underworld3 environment:
 
 ```bash
-python benchmarks/solcx/benchmark_scripts/solcx_model.py --inputs benchmarks/solcx/model-inputs/solcx.toml
+python benchmarks/solcx/benchmark_scripts/solcx_model.py --inputs benchmarks/solcx/model_inputs/solcx.toml
 python -m pytest -q benchmarks/solcx/tests/serial
 ```
 
-Edit `model-inputs/solcx.toml` to set the refinement sequence. Use even
+Edit `model_inputs/solcx.toml` to set the refinement sequence. Use even
 resolutions to keep the mesh aligned with the viscosity jump. The runner
 passes the errors in memory to `postprocessing/` and saves the convergence
 plot in `output/figures/`. Use `output/reports/` for local reports and PDFs.
@@ -62,7 +67,7 @@ errors for solver and platform variation. Larger runs document convergence.
 Run the MPI check from the repository root in the active Underworld3 environment:
 
 ```bash
-python -m pytest -q benchmarks/solcx/tests/parallel/solcx_mpi_checks.py
+python -m pytest -q benchmarks/solcx/tests/parallel/ptest_1015_solcx.py
 ```
 
 The check launches the CLI with one and two MPI ranks at 8 and 16 cells per

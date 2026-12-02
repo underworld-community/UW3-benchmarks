@@ -8,7 +8,7 @@ on:
         type: choice
         required: true
         options:
-          - darcy-1d
+          - darcy_1d
           - solcx
       upstream-ref:
         description: Branch name or full commit SHA in underworldcode/underworld3

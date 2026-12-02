@@ -11,11 +11,12 @@ ROOT = Path(__file__).resolve().parents[4]
 run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_model"]
 
 
+@pytest.mark.level_3
 @pytest.mark.parametrize("mesh", ["simplex", "quad"])
 def test_darcy_profile_on_two_ranks(mesh, tmp_path):
     args = ["--mesh", mesh]
-    serial = run_model("darcy-1d", "darcy_1d.py", args, tmp_path, ranks=1)
-    parallel = run_model("darcy-1d", "darcy_1d.py", args, tmp_path, ranks=2)
+    serial = run_model("darcy_1d", "darcy_1d.py", args, tmp_path, ranks=1)
+    parallel = run_model("darcy_1d", "darcy_1d.py", args, tmp_path, ranks=2)
     np.testing.assert_allclose(parallel["pressure"], parallel["exact_pressure"], atol=1e-2, rtol=0)
     np.testing.assert_allclose(parallel["pressure"], serial["pressure"], atol=1e-4, rtol=0)
     if mesh == "quad":

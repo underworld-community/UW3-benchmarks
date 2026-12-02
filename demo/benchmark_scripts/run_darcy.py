@@ -8,9 +8,9 @@ import underworld3 as uw
 
 
 DEMO = Path(__file__).resolve().parents[1]
-CASE = DEMO.parent / "benchmarks" / "darcy-1d" / "benchmark_scripts"
-DEFAULT_INPUTS = DEMO / "model-inputs" / "darcy.toml"
-DEFAULT_FIGURE = DEMO / "output" / "figures" / "darcy-profile.svg"
+CASE = DEMO.parent / "benchmarks" / "darcy_1d" / "benchmark_scripts"
+DEFAULT_INPUTS = DEMO / "model_inputs" / "darcy.toml"
+DEFAULT_FIGURE = DEMO / "output" / "figures" / "darcy_profile.svg"
 
 
 _MODEL = run_path(str(CASE / "darcy_1d.py"))
