@@ -1,17 +1,3 @@
-# ---
-# jupyter:
-#   jupytext:
-#     formats: py:light
-#     text_representation:
-#       extension: .py
-#       format_name: light
-#       format_version: '1.5'
-#   kernelspec:
-#     display_name: Python 3 (ipykernel)
-#     language: python
-#     name: python3
-# ---
-
 # # Two-layer Darcy flow
 #
 # Verify steady pressure and vertical Darcy flux across a sharp permeability
@@ -29,7 +15,11 @@ import underworld3 as uw
 
 # + tags=["active-ipynb"]
 # # Locate the case when running from the script directory, case, or repository root.
-# for directory in (Path.cwd(), Path("benchmark_scripts"), Path("benchmarks/darcy_1d/benchmark_scripts")):
+# for directory in (
+#     Path.cwd(),
+#     Path("benchmark_scripts"),
+#     Path("benchmarks/darcy_1d/benchmark_scripts"),
+# ):
 #     script = directory / "darcy_1d.py"
 #     if script.is_file():
 #         __file__ = str(script.resolve())
@@ -70,11 +60,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Verify steady two-layer Darcy flow.")
     parser.add_argument("--resolution", type=int, default=resolution)
     parser.add_argument("--mesh", choices=("simplex", "quad"), default=mesh_type)
-    parser.add_argument("--permeability", choices=("piecewise", "swarm"), default=permeability_field)
+    parser.add_argument(
+        "--permeability", choices=("piecewise", "swarm"), default=permeability_field,
+    )
     parser.add_argument("--gravity", type=float, default=gravity)
     parser.add_argument("--show-plot", action="store_true", default=show_plot)
-    parser.add_argument("--output", type=Path, default=Path("darcy-profile.csv") if legacy else None,
-                        help="Optional CSV export of the centerline profile")
+    parser.add_argument(
+        "--output", type=Path, default=Path("darcy-profile.csv") if legacy else None,
+        help="Optional CSV export of the centerline profile",
+    )
     parser.add_argument("--figure", type=Path, default=None if legacy else figure_path)
     args = parser.parse_args()
     if args.resolution < 4:
@@ -216,12 +210,16 @@ exact_flux = np.full_like(y_coords, float(reference.flux))
 # mesh, away from the boundaries and the permeability jump.
 
 # +
-profile = np.column_stack((y_coords, numerical_pressure, exact_pressure, numerical_flux, exact_flux))
+profile = np.column_stack(
+    (y_coords, numerical_pressure, exact_pressure, numerical_flux, exact_flux)
+)
 max_pressure_error = float(np.max(np.abs(numerical_pressure - exact_pressure)))
 if uw.mpi.rank == 0:
     print(f"Maximum pressure error: {max_pressure_error:.6g}")
 if max_pressure_error > 1.0e-2 or not np.isfinite(max_pressure_error):
-    raise RuntimeError(f"Centerline pressure error {max_pressure_error:.6g} exceeds tolerance 0.01.")
+    raise RuntimeError(
+        f"Centerline pressure error {max_pressure_error:.6g} exceeds tolerance 0.01."
+    )
 # -
 
 # ## Plot the comparison
