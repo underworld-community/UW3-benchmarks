@@ -8,15 +8,17 @@ import pytest
 pytestmark = pytest.mark.level_2
 
 
-MODEL = Path(__file__).resolve().parents[2] / "benchmark_scripts" / "solcx_model.py"
-model = run_path(str(MODEL))
+ROOT = Path(__file__).resolve().parents[4]
+run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_model"]
 
 
-def test_solcx_velocity_and_pressure_converge(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    coarse, fine = [model["solve"](resolution) for resolution in model["RESOLUTIONS"][:2]]
+def test_solcx_velocity_and_pressure_converge(tmp_path):
+    figure = tmp_path / "refinement.png"
+    args = ["--resolution", "8", "16", "--figure", str(figure)]
+    data = run_model("solcx", "benchmark_scripts/solcx_model.py", args, tmp_path, ranks=1)
 
-    assert fine.velocity_relative_l2 < 0.002, fine
-    assert fine.pressure_relative_l2 < 0.10, fine
-    assert fine.velocity_relative_l2 < coarse.velocity_relative_l2, (coarse, fine)
-    assert fine.pressure_relative_l2 < coarse.pressure_relative_l2, (coarse, fine)
+    assert data["resolution"].tolist() == [8, 16]
+    for field, limit in (("velocity_relative_l2", 0.002), ("pressure_relative_l2", 0.10)):
+        coarse, fine = data[field]
+        assert fine < min(coarse, limit), (field, coarse, fine, limit)
+    assert figure.is_file()

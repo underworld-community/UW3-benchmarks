@@ -33,11 +33,15 @@ python benchmarks/solcx/benchmark_scripts/solcx_model.py
 python -m pytest -q benchmarks/solcx/tests/serial
 ```
 
-Edit the notebook's **Benchmark inputs** cells to choose the refinement sequence and solver.
+Edit the notebook's **Benchmark inputs** cell to choose the mesh resolutions and solver.
+The notebook starts with the original 64-by-64 mesh. The default command-line
+run uses 8, 16, 32, and 64 cells per side.
 From the command line, use `--resolution` (for example, `--resolution 8 16`) and `--iterative`.
 Use even resolutions to align the mesh with the viscosity jump. The runner
 passes the errors in memory to `postprocessing/` and saves the convergence
-plot in `output/figures/`. Use `output/reports/` for local reports and PDFs.
+plot in `output/figures/`. Set `show_plot = True` in the notebook or pass
+`--show-plot` for single-rank views of the forcing, pressure, and velocity.
+Use `output/reports/` for local reports and PDFs.
 Generated files stay local. Do not commit or upload HDF5 output.
 
 The [original launcher](../../Working/Cartesian/Ex_Stokes_Cartesian_SolCx.py)
