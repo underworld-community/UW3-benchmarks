@@ -24,6 +24,9 @@ __pycache__/
 .pytest_cache/
 .meshes/
 output/
+!/demo/output/
+/demo/output/*
+!/demo/output/README.md
 darcy-profile.csv
 darcy-profile.svg
 diffusion-profile.csv

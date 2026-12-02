@@ -11,9 +11,11 @@ UW3-benchmarks/
 ├── AGENTS.md
 ├── demo/
 │   ├── README.md
-│   ├── model.py
-│   ├── plot.py
-│   └── test_demo.py
+│   ├── benchmark_scripts/
+│   ├── tests/
+│   ├── postprocessing/
+│   ├── model-inputs/
+│   └── output/                   # Local figures and reports
 ├── benchmarks/
 │   ├── darcy-1d/
 │   ├── solcx/

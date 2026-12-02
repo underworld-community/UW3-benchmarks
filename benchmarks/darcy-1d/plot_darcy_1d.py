@@ -6,15 +6,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("profile", help="CSV written by darcy_1d.py")
-    parser.add_argument("--output", default="darcy-profile.svg")
-    args = parser.parse_args()
-
-    depth, pressure, exact_pressure, flux, exact_flux = np.loadtxt(
-        args.profile, delimiter=",", skiprows=1, unpack=True
-    )
+def plot_profile(profile, output):
+    """Save a comparison from the array returned by the Darcy solver."""
+    depth, pressure, exact_pressure, flux, exact_flux = profile.T
     figure, axes = plt.subplots(1, 2, figsize=(7, 4), sharey=True, layout="constrained")
     for ax, simulated, reference, label in (
         (axes[0], pressure, exact_pressure, "Pressure"),
@@ -26,7 +20,17 @@ def main():
         ax.set_xlabel(f"{label} (nondimensional)")
     axes[0].set_ylabel("Vertical coordinate y (nondimensional)")
     axes[0].legend(frameon=False)
-    figure.savefig(args.output)
+    figure.savefig(output)
+    plt.close(figure)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("profile", help="CSV written by darcy_1d.py")
+    parser.add_argument("--output", default="darcy-profile.svg")
+    args = parser.parse_args()
+    profile = np.loadtxt(args.profile, delimiter=",", skiprows=1, ndmin=2)
+    plot_profile(profile, args.output)
 
 
 if __name__ == "__main__":
