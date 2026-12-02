@@ -35,15 +35,6 @@ params = uw.Params(
     uw_k_upper=1.0,
     uw_pressure_drop=0.5,  # Pressure is zero at the top.
 )
-resolution, mesh_type = params.uw_resolution, params.uw_mesh
-permeability_field, gravity = params.uw_permeability, params.uw_gravity
-show_plot = params.uw_show_plot
-left, right = params.uw_left, params.uw_right
-bottom, top = params.uw_bottom, params.uw_top
-interface = params.uw_interface
-k_lower, k_upper = params.uw_k_lower, params.uw_k_upper
-pressure_drop = params.uw_pressure_drop
-
 # From a notebook, paths are relative to the kernel's working directory.
 case_dir = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
 if case_dir.name == "benchmark_scripts":
@@ -60,14 +51,16 @@ if __name__ == "__main__":
     import math
 
     legacy = globals().get("legacy", False)
-    parser = argparse.ArgumentParser(description="Verify steady two-layer Darcy flow.")
-    parser.add_argument("--resolution", type=int, default=resolution)
-    parser.add_argument("--mesh", choices=("simplex", "quad"), default=mesh_type)
-    parser.add_argument(
-        "--permeability", choices=("piecewise", "swarm"), default=permeability_field,
+    parser = argparse.ArgumentParser(
+        description="Verify steady two-layer Darcy flow.", argument_default=argparse.SUPPRESS,
     )
-    parser.add_argument("--gravity", type=float, default=gravity)
-    parser.add_argument("--show-plot", action="store_true", default=show_plot)
+    parser.add_argument("--resolution", dest="uw_resolution", type=int, metavar="RESOLUTION")
+    parser.add_argument("--mesh", dest="uw_mesh", choices=("simplex", "quad"))
+    parser.add_argument(
+        "--permeability", dest="uw_permeability", choices=("piecewise", "swarm"),
+    )
+    parser.add_argument("--gravity", dest="uw_gravity", type=float, metavar="GRAVITY")
+    parser.add_argument("--show-plot", dest="uw_show_plot", action="store_true")
     parser.add_argument(
         "--output", type=Path, default=Path("darcy-profile.csv") if legacy else None,
         help="Optional CSV export of the centerline profile",
@@ -78,17 +71,19 @@ if __name__ == "__main__":
     unknown_options = [option for option in petsc_args if option.startswith("--")]
     if unknown_options:
         parser.error(f"unrecognized arguments: {' '.join(unknown_options)}")
-    if args.resolution < 4:
+    overrides = vars(args)
+    csv_path = overrides.pop("output")
+    figure_path = overrides.pop("figure")
+    for name, value in overrides.items():
+        setattr(params, name, value)
+    if params.uw_resolution < 4:
         parser.error("--resolution must be at least 4")
-    if not math.isfinite(args.gravity):
+    if not math.isfinite(params.uw_gravity):
         parser.error("--gravity must be finite")
-    if args.mesh not in ("simplex", "quad"):
+    if params.uw_mesh not in ("simplex", "quad"):
         parser.error("mesh must be simplex or quad")
-    if args.permeability not in ("piecewise", "swarm"):
+    if params.uw_permeability not in ("piecewise", "swarm"):
         parser.error("permeability must be piecewise or swarm")
-    resolution, mesh_type = args.resolution, args.mesh
-    permeability_field, gravity = args.permeability, args.gravity
-    show_plot, csv_path, figure_path = args.show_plot, args.output, args.figure
 # -
 
 # ## Set up the mesh and solution fields
@@ -97,18 +92,26 @@ if __name__ == "__main__":
 # mesh places the permeability interface on element edges.
 
 # +
-bounds = {"minCoords": (left, bottom), "maxCoords": (right, top), "qdegree": 2}
-if mesh_type == "quad":
-    mesh = uw.meshing.StructuredQuadBox(elementRes=(resolution, resolution), **bounds)
+bounds = {
+    "minCoords": (params.uw_left, params.uw_bottom),
+    "maxCoords": (params.uw_right, params.uw_top),
+    "qdegree": 2,
+}
+if params.uw_mesh == "quad":
+    mesh = uw.meshing.StructuredQuadBox(
+        elementRes=(params.uw_resolution, params.uw_resolution), **bounds,
+    )
 else:
-    mesh = uw.meshing.UnstructuredSimplexBox(cellSize=1.0 / resolution, regular=False, **bounds)
+    mesh = uw.meshing.UnstructuredSimplexBox(
+        cellSize=1.0 / params.uw_resolution, regular=False, **bounds,
+    )
 
 pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=2)
 velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
 # -
 
 # +
-if show_plot and uw.mpi.size == 1:
+if params.uw_show_plot and uw.mpi.size == 1:
     from underworld3 import visualisation as vis
 
     vis.plot_mesh(mesh)
@@ -129,14 +132,16 @@ darcy.petsc_options["snes_rtol"] = 1.0e-6
 # expression represents the jump directly in the vertical coordinate.
 
 # +
-if permeability_field == "swarm":
+if params.uw_permeability == "swarm":
     swarm = uw.swarm.Swarm(mesh)
     material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2, proxy_continuous=False)
     swarm.populate(fill_param=2)
-    material.array[:, 0, 0] = (swarm.coords[:, 1] >= interface).astype(int)
-    permeability = k_lower * material.sym[0] + k_upper * material.sym[1]
+    material.array[:, 0, 0] = (swarm.coords[:, 1] >= params.uw_interface).astype(int)
+    permeability = params.uw_k_lower * material.sym[0] + params.uw_k_upper * material.sym[1]
 else:
-    permeability = sympy.Piecewise((k_lower, mesh.X[1] < interface), (k_upper, True))
+    permeability = sympy.Piecewise(
+        (params.uw_k_lower, mesh.X[1] < params.uw_interface), (params.uw_k_upper, True),
+    )
 # -
 
 # ## Apply the forcing and boundary conditions
@@ -148,10 +153,10 @@ else:
 
 # +
 darcy.constitutive_model.Parameters.permeability = permeability
-darcy.constitutive_model.Parameters.s = sympy.Matrix([[0, -gravity]])
+darcy.constitutive_model.Parameters.s = sympy.Matrix([[0, -params.uw_gravity]])
 darcy.f = 0.0
 darcy.add_dirichlet_bc(0.0, "Top")
-darcy.add_dirichlet_bc(pressure_drop, "Bottom")
+darcy.add_dirichlet_bc(params.uw_pressure_drop, "Bottom")
 
 # Match the upstream regression's projection tolerance and smoothing, and
 # retain this benchmark's side constraints on the projected velocity.
@@ -173,7 +178,7 @@ darcy.solve()
 # direction and relative magnitude of the projected Darcy flux.
 
 # +
-if show_plot and uw.mpi.size == 1:
+if params.uw_show_plot and uw.mpi.size == 1:
     vis.plot_vector(
         mesh, velocity, vector_name="Darcy flux", scalar=pressure, scalar_name="Pressure",
         cmap="coolwarm", show_edges=True, show_arrows=True, vfreq=3, vmag=100.0,
@@ -186,9 +191,9 @@ if show_plot and uw.mpi.size == 1:
 # evaluation works when the sample line crosses MPI partition boundaries.
 
 # +
-margin = 0.01 * (top - bottom)
-y_coords = np.linspace(bottom + margin, top - margin, 100)
-x_coords = np.full_like(y_coords, 0.5 * (left + right))
+margin = 0.01 * (params.uw_top - params.uw_bottom)
+y_coords = np.linspace(params.uw_bottom + margin, params.uw_top - margin, 100)
+x_coords = np.full_like(y_coords, 0.5 * (params.uw_left + params.uw_right))
 sample_points = np.column_stack((x_coords, y_coords))
 
 numerical_pressure = np.asarray(
@@ -207,8 +212,14 @@ numerical_flux = np.asarray(
 
 # +
 reference = uw.analytic.TwoLayerDarcy(
-    mesh, k_lower=k_lower, k_upper=k_upper, interface=interface,
-    pressure_drop=pressure_drop, gravity=gravity, bottom=bottom, top=top,
+    mesh,
+    k_lower=params.uw_k_lower,
+    k_upper=params.uw_k_upper,
+    interface=params.uw_interface,
+    pressure_drop=params.uw_pressure_drop,
+    gravity=params.uw_gravity,
+    bottom=params.uw_bottom,
+    top=params.uw_top,
 )
 exact_pressure = np.asarray(reference.evaluate("solution", sample_points)).reshape(-1)
 exact_flux = np.full_like(y_coords, float(reference.flux))
@@ -242,7 +253,7 @@ if max_pressure_error > 1.0e-2 or not np.isfinite(max_pressure_error):
 if uw.mpi.rank == 0 and figure_path is not None:
     plot_profile = run_path(str(case_dir / "postprocessing" / "plot_darcy_1d.py"))["plot_profile"]
     figure_path.parent.mkdir(parents=True, exist_ok=True)
-    plot_profile(profile, figure_path, interface=interface)
+    plot_profile(profile, figure_path, interface=params.uw_interface)
 # -
 
 # + tags=["active-ipynb"]
