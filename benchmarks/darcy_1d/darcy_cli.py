@@ -6,8 +6,10 @@ from pathlib import Path
 from underworld3 import mpi, options
 
 
-def parse_options(params, figure_path, *, legacy=False):
-    """Apply CLI overrides and return the CSV and figure paths."""
+def configure_outputs(params, *, legacy=False):
+    """Apply CLI overrides and return the output and plotter paths."""
+    case_dir = Path(__file__).resolve().parent
+    default_figure = case_dir / "output/figures/darcy_profile.svg"
     parser = argparse.ArgumentParser(
         description="Verify steady two-layer Darcy flow.", argument_default=argparse.SUPPRESS,
     )
@@ -22,7 +24,7 @@ def parse_options(params, figure_path, *, legacy=False):
         "--output", type=Path, default=Path("darcy-profile.csv") if legacy else None,
         help="Optional CSV export of the centerline profile",
     )
-    parser.add_argument("--figure", type=Path, default=None if legacy else figure_path)
+    parser.add_argument("--figure", type=Path, default=None if legacy else default_figure)
     # uw.Params reads PETSc-style flags directly from the command line.
     args, petsc_args = parser.parse_known_args()
     unknown_options = [option for option in petsc_args if option.startswith("--")]
@@ -38,4 +40,4 @@ def parse_options(params, figure_path, *, legacy=False):
         setattr(params, name, value)
     if figure_path is not None and mpi.rank == 0:
         figure_path.parent.mkdir(parents=True, exist_ok=True)
-    return csv_path, figure_path
+    return csv_path, figure_path, case_dir / "postprocessing/plot_darcy_1d.py"

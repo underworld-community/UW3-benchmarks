@@ -91,21 +91,20 @@ params = uw.Params(
     ),
 )
 
-from_cli = __name__ == "__main__" and "__file__" in globals()
-case_dir = Path(__file__).resolve().parents[1] if from_cli else Path("..")
-output_dir = case_dir / "output"
-figure_path = output_dir / "figures/darcy_profile.svg"
-csv_path = None
-if from_cli:
-    parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
-    csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
-
 # %% [markdown]
-# ### Create Output Directory
+# ### Output
 
 # %%
-dir_name = figure_path.parent if figure_path else None
-if uw.mpi.rank == 0 and dir_name is not None and not dir_name.exists(): os.mkdir(dir_name)
+if __name__ == "__main__" and "__file__" in globals():
+    cli_script = Path(__file__).resolve().parents[1] / "darcy_cli.py"
+    configure_cli_outputs = run_path(str(cli_script))["configure_outputs"]
+    csv_path, figure_path, plot_script = configure_cli_outputs(params, legacy=globals().get("legacy", False))
+else:
+    output_dir = Path("../output/figures")
+    if uw.mpi.rank == 0 and not output_dir.exists(): os.mkdir(output_dir)
+    figure_path = output_dir / "darcy_profile.svg"
+    csv_path = None
+    plot_script = Path("../postprocessing/plot_darcy_1d.py")
 
 # %% [markdown]
 # ### Create Mesh
@@ -275,7 +274,7 @@ if uw.mpi.rank == 0:
 
 # %%
 if uw.mpi.rank == 0 and figure_path is not None:
-    plot_profile = run_path(str(case_dir / "postprocessing" / "plot_darcy_1d.py"))["plot_profile"]
+    plot_profile = run_path(str(plot_script))["plot_profile"]
     plot_profile(profile, figure_path, interface=params.uw_interface)
 
 # %%
