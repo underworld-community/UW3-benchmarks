@@ -30,9 +30,10 @@ uses an absolute tolerance of 0.01. The flux test uses an interface-aligned
 20-by-20 quad mesh and checks the interior flux in each layer to 1% relative
 error. The experimental particle-based case is available with `--permeability swarm`.
 
-The original case scripts and the launcher in `Working/Cartesian/` still
-accept their existing options. For a local CSV, use `--output` with a path
-under `output/`. The original plotter accepts that file as before.
+The [original launcher](../../Working/Cartesian/Ex_Darcy_1D_benchmark.py)
+accepts its existing command-line options. To export a local CSV from the
+maintained runner, pass `--output` with a path under `output/`. Pass the CSV
+to [the plot script](postprocessing/plot_darcy_1d.py) to regenerate the figure.
 
 ## Two-rank verification
 
