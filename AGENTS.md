@@ -12,7 +12,16 @@ Read [the benchmark guidelines](docs/developer/guides/benchmark-guidelines.md) b
 
 ## Benchmark notebook style
 
-- Use the original Underworld benchmark notebooks as the model. Preserve the case's Jupytext format, Light (`# +` and `# -`) or Percent (`# %%`), along with its explanatory Markdown and the order of its scientific steps. [Original Darcy notebook](https://github.com/underworld-community/UW3-benchmarks/blob/main/Working/Cartesian/Ex_Darcy_1D_benchmark.py) · [Original Cartesian notebooks](https://github.com/underworld-community/UW3-benchmarks/tree/main/Working/Cartesian)
+- Follow the [Kramer annulus notebook script](https://github.com/gthyagi/UW3_Annulus_Spherical_Benchmarks/blob/main/benchmarks/annulus/ex_stokes_kramer.py) for Jupytext Percent formatting. Start Markdown cells with `# %% [markdown]`, use `# ##` for the benchmark title and `# ###` for stage headings, and start code cells with `# %%`. Keep explanatory text in the Markdown cells as Python comments. Omit generated Jupytext headers. Preserve the model code, the order of scientific steps, and any execution tags when converting existing cells.
+
+  ```python
+  # %% [markdown]
+  # ### Create Mesh
+
+  # %%
+  # Mesh construction goes here.
+  ```
+
 - Keep separate, runnable cells for editable inputs, mesh and fields, material and solver setup, solving or advancing the model, comparing with the reference, and inspecting results. Expose the objects created in each stage so readers can inspect them and rerun the next stage. Use end-to-end solver functions for command-line and test orchestration.
 - Reserve `model_inputs/` for datasets consumed by the model. Set run parameters such as mesh resolution in the notebook's editable input cell. Add a short README in `model_inputs/` when the case needs no external dataset.
 - Keep the numerical operations for each stage next to its Markdown explanation. When a stage needs a helper, use that same helper in the notebook, CLI, and pytest. Keep command-line orchestration at the end of the file and exclude it from notebook execution.

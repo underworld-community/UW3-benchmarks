@@ -1,25 +1,26 @@
-# # Two-layer Darcy flow
+# %% [markdown]
+# ## Two-layer Darcy flow
 #
 # Verify steady pressure and vertical Darcy flux across a sharp permeability
 # jump. The box is two-dimensional, but the exact solution depends only on
 # height. See the [case README](../README.md) for the reference and tolerances.
 
-# +
+# %%
 from pathlib import Path
 from runpy import run_path
 
 import numpy as np
 import sympy
 import underworld3 as uw
-# -
 
-# ## Choose the benchmark inputs
+# %% [markdown]
+# ### Choose the benchmark inputs
 #
 # The default run is pressure-driven. Resolution is the number of cells per
 # side for quads and the inverse target cell size for triangles.
 # Choose `swarm` to represent the same two layers with particle indices.
 
-# +
+# %%
 params = uw.Params(
     uw_resolution=20,
     uw_mesh="simplex",
@@ -42,21 +43,20 @@ if case_dir.name == "benchmark_scripts":
 elif (case_dir / "benchmarks" / "darcy_1d").is_dir():
     case_dir = case_dir / "benchmarks" / "darcy_1d"
 figure_path = case_dir / "output" / "figures" / "darcy_profile.svg"
-# -
 
-# + tags=["active-py"]
+# %% tags=["active-py"]
 csv_path = None
 if __name__ == "__main__":
     parse_options = run_path(str(case_dir / "darcy_cli.py"))["parse_options"]
     csv_path, figure_path = parse_options(params, figure_path, legacy=globals().get("legacy", False))
-# -
 
-# ## Set up the mesh and solution fields
+# %% [markdown]
+# ### Create Mesh
 #
 # Use quadratic pressure and linear flux. At the default resolution, the quad
 # mesh places the permeability interface on element edges.
 
-# +
+# %%
 bounds = {
     "minCoords": (params.uw_left, params.uw_bottom),
     "maxCoords": (params.uw_right, params.uw_top),
@@ -73,30 +73,29 @@ else:
 
 pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=2)
 velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=1)
-# -
 
-# +
+# %%
 if params.uw_show_plot and uw.mpi.size == 1:
     from underworld3 import visualisation as vis
 
     vis.plot_mesh(mesh)
-# -
 
-# ## Set up the Darcy solver
+# %% [markdown]
+# ### Set up the Darcy solver
 
-# +
+# %%
 darcy = uw.systems.SteadyStateDarcy(mesh, pressure, velocity)
 darcy.constitutive_model = uw.constitutive_models.DarcyFlowModel
 darcy.petsc_options.delValue("ksp_monitor")
 darcy.petsc_options["snes_rtol"] = 1.0e-6
-# -
 
-# ## Set the permeability of each layer
+# %% [markdown]
+# ### Set the permeability of each layer
 #
 # Index 0 denotes the lower layer and index 1 the upper layer. The piecewise
 # expression represents the jump directly in the vertical coordinate.
 
-# +
+# %%
 if params.uw_permeability == "swarm":
     swarm = uw.swarm.Swarm(mesh)
     material = uw.swarm.IndexSwarmVariable("M", swarm, indices=2, proxy_continuous=False)
@@ -107,16 +106,16 @@ else:
     permeability = sympy.Piecewise(
         (params.uw_k_lower, mesh.X[1] < params.uw_interface), (params.uw_k_upper, True),
     )
-# -
 
-# ## Apply the forcing and boundary conditions
+# %% [markdown]
+# ### Apply the forcing and boundary conditions
 #
 # Darcy flux is $\mathbf{q}=-k(\nabla p-\mathbf{s})$, with
 # $\mathbf{s}=(0,-g)$. The volumetric source is zero. Prescribe the pressure
 # on the top and bottom. The sides use the natural zero-normal-flux condition.
 # Constrain the horizontal component of the projected flux on those sides too.
 
-# +
+# %%
 darcy.constitutive_model.Parameters.permeability = permeability
 darcy.constitutive_model.Parameters.s = sympy.Matrix([[0, -params.uw_gravity]])
 darcy.f = 0.0
@@ -129,33 +128,33 @@ darcy._v_projector.petsc_options["snes_rtol"] = 1.0e-6
 darcy._v_projector.smoothing = 1.0e-6
 darcy._v_projector.add_dirichlet_bc((0.0, None), "Left")
 darcy._v_projector.add_dirichlet_bc((0.0, None), "Right")
-# -
 
-# ## Solve
+# %% [markdown]
+# ### Solve
 
-# +
+# %%
 darcy.solve()
-# -
 
-# ## Inspect pressure and flow in two dimensions
+# %% [markdown]
+# ### Inspect pressure and flow in two dimensions
 #
 # The optional serial view colours the mesh by pressure. Arrows show the
 # direction and relative magnitude of the projected Darcy flux.
 
-# +
+# %%
 if params.uw_show_plot and uw.mpi.size == 1:
     vis.plot_vector(
         mesh, velocity, vector_name="Darcy flux", scalar=pressure, scalar_name="Pressure",
         cmap="coolwarm", show_edges=True, show_arrows=True, vfreq=3, vmag=100.0,
     )
-# -
 
-# ## Sample the numerical solution along the centerline
+# %% [markdown]
+# ### Sample the numerical solution along the centerline
 #
 # Stay one percent of the domain height inside each boundary. Global
 # evaluation works when the sample line crosses MPI partition boundaries.
 
-# +
+# %%
 margin = 0.01 * (params.uw_top - params.uw_bottom)
 y_coords = np.linspace(params.uw_bottom + margin, params.uw_top - margin, 100)
 x_coords = np.full_like(y_coords, 0.5 * (params.uw_left + params.uw_right))
@@ -167,15 +166,15 @@ numerical_pressure = np.asarray(
 numerical_flux = np.asarray(
     uw.function.global_evaluate(velocity.sym[1], sample_points)
 ).reshape(-1)
-# -
 
-# ## Obtain the analytical reference
+# %% [markdown]
+# ### Obtain the analytical reference
 #
 # Pressure and normal flux are continuous at the interface. The flux is
 # constant through the column, and the pressure slope is constant within each
 # layer. Use the same gravity in the analytical and numerical models.
 
-# +
+# %%
 reference = uw.analytic.TwoLayerDarcy(
     mesh,
     k_lower=params.uw_k_lower,
@@ -188,15 +187,15 @@ reference = uw.analytic.TwoLayerDarcy(
 )
 exact_pressure = np.asarray(reference.evaluate("solution", sample_points)).reshape(-1)
 exact_flux = np.full_like(y_coords, float(reference.flux))
-# -
 
-# ## Compare pressure and vertical flux
+# %% [markdown]
+# ### Compare pressure and vertical flux
 #
 # The pressure comparison uses an absolute tolerance of 0.01 on the default
 # mesh. The tests check projected flux separately on an interface-aligned quad
 # mesh, away from the boundaries and the permeability jump.
 
-# +
+# %%
 profile = np.column_stack(
     (y_coords, numerical_pressure, exact_pressure, numerical_flux, exact_flux)
 )
@@ -207,32 +206,29 @@ if max_pressure_error > 1.0e-2 or not np.isfinite(max_pressure_error):
     raise RuntimeError(
         f"Centerline pressure error {max_pressure_error:.6g} exceeds tolerance 0.01."
     )
-# -
 
-# ## Plot the comparison
+# %% [markdown]
+# ### Plot the comparison
 #
 # Save the pressure and flux comparison locally. The Python entry point can
 # also export the sampled profiles as CSV.
 
-# +
+# %%
 if uw.mpi.rank == 0 and figure_path is not None:
     plot_profile = run_path(str(case_dir / "postprocessing" / "plot_darcy_1d.py"))["plot_profile"]
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     plot_profile(profile, figure_path, interface=params.uw_interface)
-# -
 
-# + tags=["active-ipynb"]
+# %% tags=["active-ipynb"]
 # from IPython.display import SVG, display
 #
 # if uw.mpi.rank == 0:
 #     display(SVG(filename=str(figure_path)))
-# -
 
-# + tags=["active-py"]
+# %% tags=["active-py"]
 if uw.mpi.rank == 0 and csv_path is not None:
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     np.savetxt(
         csv_path, profile, delimiter=",", comments="",
         header="y,pressure,exact_pressure,vertical_flux,exact_vertical_flux",
     )
-# -
