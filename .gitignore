@@ -23,3 +23,10 @@ WIP/Cartesian/*
 
 
 
+# Python and generated benchmark output
+__pycache__/
+.pytest_cache/
+.meshes/
+output/
+darcy-profile.csv
+darcy-profile.svg

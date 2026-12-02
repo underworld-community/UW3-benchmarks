@@ -1,0 +1,37 @@
+# Running benchmarks
+
+Start with the [pinned installation](../../README.md#getting-started) and run your commands from the benchmark repository root in the activated environment. Use the case README for input options, validated configurations, and reference tolerances. During migration, the [catalog](../../README.md#benchmark-catalog) identifies scripts awaiting a v3.2.0 check.
+
+## Fast checks and full runs
+
+Run the existing headless numerical checks with:
+
+```bash
+python -m pytest -q benchmarks demo
+```
+
+For one case, point pytest at its directory:
+
+```bash
+python -m pytest -q benchmarks/darcy-1d
+```
+
+For a full case or mesh-refinement study, select the resolutions documented in the case README. Use a separate output directory or file name per run. Record the case variant, mesh size, solver options, benchmark commit, Underworld3 revision, and MPI rank count. Plot the numerical error against mesh size and compare with the expected convergence rate where the reference defines one.
+
+## MPI
+
+Use the MPI launcher from the activated environment. Follow the case README for a parallel invocation and an appropriate comparison against serial results. Establish that a case gathers or reduces quantities across all ranks before treating a reported value as global. A passing serial test alone establishes serial coverage.
+
+## CI results
+
+Stable checks use a pinned Underworld3 release. Development checks use a resolved commit from upstream `development`. Each case README can show the latest completed default-branch result for these two targets. Check the linked logs for the exact benchmark commit, Underworld3 revision, and test scope. A missing or skipped check gives no numerical validation.
+
+## macOS build and JIT linker errors
+
+If the Pixi toolchain strips the explicit `libSystem` dependency and the loader rejects Underworld3 or a compiled solver kernel, apply this workaround from Bash **after** activating the environment:
+
+```bash
+export LDFLAGS="${LDFLAGS//-Wl,-dead_strip_dylibs/} -Wl,-needed-lSystem"
+```
+
+If the initial installation failed, enter the tagged Underworld3 checkout in that environment and rebuild with `python -m pip install . --no-build-isolation`. Apply the same flag change in the activated shell used to run the tests, since Underworld3 compiles solver kernels at runtime.

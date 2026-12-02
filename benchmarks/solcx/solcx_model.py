@@ -1,0 +1,95 @@
+"""SolCx: free-slip Stokes flow with a sharp viscosity jump."""
+
+import argparse
+import csv
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import sympy
+import underworld3 as uw
+
+
+@dataclass(frozen=True)
+class SolCxErrors:
+    resolution: int
+    cell_size: float
+    velocity_relative_l2: float
+    pressure_relative_l2: float
+
+
+def solve(resolution: int) -> SolCxErrors:
+    """Solve on an interface-aligned mesh and return global error norms."""
+    if resolution < 4 or resolution % 2:
+        raise ValueError("Use an even resolution of at least 4 to align the mesh with x=0.5.")
+
+    mesh = uw.meshing.StructuredQuadBox(
+        minCoords=(0.0, 0.0),
+        maxCoords=(1.0, 1.0),
+        elementRes=(resolution, resolution),
+        qdegree=3,
+    )
+    velocity = uw.discretisation.MeshVariable("U", mesh, mesh.dim, degree=2)
+    pressure = uw.discretisation.MeshVariable("P", mesh, 1, degree=1)
+    exact = uw.analytic.SolCx(mesh, eta_A=1.0, eta_B=1.0e6, x_c=0.5, n=1)
+
+    stokes = uw.systems.Stokes(mesh, velocityField=velocity, pressureField=pressure)
+    stokes.constitutive_model = uw.constitutive_models.ViscousFlowModel
+    stokes.constitutive_model.Parameters.shear_viscosity_0 = exact.fn_viscosity
+    stokes.bodyforce = exact.fn_bodyforce
+    exact.apply_boundary_conditions(stokes)
+    stokes.saddle_preconditioner = 1.0 / exact.fn_viscosity
+    stokes.petsc_options["snes_rtol"] = 1.0e-6
+    stokes.petsc_options["ksp_rtol"] = 1.0e-6
+    stokes.petsc_options["snes_max_it"] = 100
+    if uw.mpi.size == 1:
+        stokes.petsc_options["pc_type"] = "lu"
+    stokes.solve()
+    reason = stokes.snes.getConvergedReason()
+    if reason <= 0:
+        raise RuntimeError(f"SolCx Stokes solve did not converge (PETSc SNES reason {reason}).")
+
+    # Pressure is defined up to a constant. Remove each field's domain mean
+    # before integrating its error. The unit square has area one.
+    numerical_pressure = pressure.sym[0]
+    reference_pressure = exact.fn_pressure
+    numerical_pressure -= uw.maths.Integral(mesh, numerical_pressure).evaluate()
+    reference_pressure -= uw.maths.Integral(mesh, reference_pressure).evaluate()
+    pressure_error = (
+        uw.maths.L2_norm(numerical_pressure, reference_pressure, mesh)
+        / uw.maths.L2_norm(sympy.S.Zero, reference_pressure, mesh)
+    )
+    return SolCxErrors(
+        resolution,
+        1.0 / resolution,
+        exact.error("velocity", velocity, norm="integral"),
+        float(pressure_error),
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--resolution", type=int, nargs="+", default=[64])
+    parser.add_argument("--output", type=Path, help="Optional CSV path for the error metrics")
+    args = parser.parse_args()
+    if any(value < 4 or value % 2 for value in args.resolution):
+        parser.error("--resolution values must be even integers of at least 4.")
+
+    results = [solve(resolution) for resolution in args.resolution]
+    if uw.mpi.rank == 0:
+        for result in results:
+            print(
+                f"{result.resolution:>3} x {result.resolution:<3} "
+                f"velocity relative L2 = {result.velocity_relative_l2:.6g}, "
+                f"pressure relative L2 = {result.pressure_relative_l2:.6g}"
+            )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            rows = [asdict(result) for result in results]
+            with args.output.open("w", newline="", encoding="utf-8") as stream:
+                writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                writer.writeheader()
+                writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()

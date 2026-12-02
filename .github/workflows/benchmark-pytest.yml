@@ -1,0 +1,149 @@
+name: Benchmark pytest
+
+on:
+  workflow_call:
+    inputs:
+      benchmark:
+        description: Directory name under benchmarks/
+        required: true
+        type: string
+      upstream-ref:
+        description: Upstream Underworld3 branch or 40-character commit. Leave empty for Stable.
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      # Same single-node MPI transports as upstream CI.
+      UCX_TLS: tcp,sm,self
+      MPLBACKEND: Agg
+      PYVISTA_OFF_SCREEN: 'true'
+    steps:
+      - name: Check out benchmark code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs
+        id: config
+        shell: bash
+        env:
+          BENCHMARK: ${{ inputs.benchmark }}
+          REQUESTED_REF: ${{ inputs.upstream-ref }}
+        run: |
+          if [[ ! "$BENCHMARK" =~ ^[a-z0-9][a-z0-9-]*$ || ! -d "benchmarks/$BENCHMARK" ]]; then
+            echo 'Benchmark directory is invalid or missing.' >&2
+            exit 1
+          fi
+
+          if [[ -z "$REQUESTED_REF" ]]; then
+            upstream_ref=refs/tags/v3.2.0
+          elif [[ "$REQUESTED_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            upstream_ref=$REQUESTED_REF
+          elif git check-ref-format "refs/heads/$REQUESTED_REF"; then
+            upstream_ref="refs/heads/$REQUESTED_REF"
+          else
+            echo 'Provide an upstream branch name or a full commit SHA.' >&2
+            exit 1
+          fi
+          printf 'ref=%s\n' "$upstream_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Check out Underworld3
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: underworldcode/underworld3
+          ref: ${{ steps.config.outputs.ref }}
+          path: uw3-runtime
+          persist-credentials: false
+
+      - name: Record and verify revisions
+        shell: bash
+        env:
+          UPSTREAM_REF: ${{ steps.config.outputs.ref }}
+        run: |
+          benchmark_sha=$(git rev-parse HEAD)
+          upstream_sha=$(git -C uw3-runtime rev-parse HEAD)
+          {
+            printf 'Benchmark commit: `%s`\n\n' "$benchmark_sha"
+            printf 'Underworld3 ref: `%s`\n\n' "$UPSTREAM_REF"
+            printf 'Underworld3 commit: `%s`\n\n' "$upstream_sha"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$UPSTREAM_REF" == refs/tags/v3.2.0 &&
+                "$upstream_sha" != 561e3829398744a77f6b6c3a78f25437f88eba80 ]]; then
+            echo 'The Stable tag no longer points to the reviewed commit.' >&2
+            exit 1
+          fi
+
+      - name: Install the locked Underworld3 environment
+        uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e # v0.9.4
+        with:
+          pixi-version: v0.66.0
+          manifest-path: uw3-runtime/pixi.toml
+          environments: dev
+          frozen: true
+          cache: false
+
+      - name: Build Underworld3 and check import
+        working-directory: uw3-runtime
+        run: |
+          pixi run --frozen -e dev build
+          pixi run --frozen -e dev python -X faulthandler -c "import underworld3; print(underworld3.__version__)"
+
+      - name: Run case pytest checks
+        id: pytest
+        env:
+          BENCHMARK: ${{ inputs.benchmark }}
+        run: |
+          pixi run --frozen --manifest-path uw3-runtime/pixi.toml -e dev \
+            python -m pytest -q -ra --tb=short "$GITHUB_WORKSPACE/benchmarks/$BENCHMARK" \
+            --junitxml="$RUNNER_TEMP/benchmark-pytest.xml"
+
+      - name: Summarize result
+        if: ${{ !cancelled() }}
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path(os.environ["RUNNER_TEMP"]) / "benchmark-pytest.xml"
+          outcome = os.environ["PYTEST_OUTCOME"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              if outcome == "skipped":
+                  print("**Environment setup failed before pytest could run.**", file=summary)
+              elif not report.is_file():
+                  print("**Pytest did not produce a report.** See the test step log.", file=summary)
+              else:
+                  suites = list(ET.parse(report).getroot().iter("testsuite"))
+                  total, failures, errors, skipped = (
+                      sum(int(suite.get(key, 0)) for suite in suites)
+                      for key in ("tests", "failures", "errors", "skipped")
+                  )
+                  passed = total - failures - errors - skipped
+                  print(
+                      f"**Pytest:** {passed} passed, {failures} failed, "
+                      f"{errors} errors, {skipped} skipped.",
+                      file=summary,
+                  )
+                  print("See the pytest log for failure details and skip reasons.", file=summary)
+                  if total > 0 and skipped == total:
+                      raise SystemExit("All benchmark checks were skipped.")
+          PY
+
+      - name: Upload pytest report
+        if: ${{ !cancelled() && steps.pytest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pytest-${{ inputs.benchmark }}
+          path: ${{ runner.temp }}/benchmark-pytest.xml
+          retention-days: 14
+          if-no-files-found: ignore

@@ -33,24 +33,26 @@ UW3-benchmarks/
     └── workflows/
 ```
 
+**Progress.** Darcy and SolCx are migrated and have passing local numerical checks on v3.2.0. The Darcy demo also passes its command-line check. Stable, Development, and custom-revision workflows are piloted for the two cases. Hosted runs, fork approval behavior, and badges still need verification.
+
 ## 1. Inventory, organize, and migrate
 
-- [ ] **Audit all 19 scripts**, including work in progress. Record the physics, geometry, published case or analytical reference, dependencies, measured quantities, and existing validation checks.
+- [x] **Audit all 19 scripts**, including work in progress. Record the physics, geometry, published case or analytical reference, dependencies, measured quantities, and existing validation checks.
 - [ ] **Place each case directly under `benchmarks/<benchmark-name>/`.** Use recognizable names and keep variants together under their published case IDs. Record experimental status in the catalog and case README. Map old paths to new ones and update links and commands as cases move.
 - [ ] **Pin and verify the Underworld3 environment.** Verify the setup from a clean installation, migrate obsolete APIs, and record separately whether each case runs and whether it reproduces the reference result.
 - [ ] **Use the sinking-block case for the first ASPECT comparison.** Check geometry, material properties, boundary conditions, and measurement before comparing vertical speed at the block center after one step. Document any differences. [ASPECT sinking-block benchmark](https://aspect-documentation.readthedocs.io/en/v2.5.0/user/benchmarks/benchmarks/sinking_block/doc/sinking_block.html)
 
 ## 2. Build the starter benchmark in `demo/`
 
-- [ ] **Use 1D Darcy flow as the worked example.** Reuse the benchmark’s numerical setup so the demo and catalog entry stay in sync. Include the files needed to run the model, regenerate its comparison figure, and run pytest.
-- [ ] **Write `demo/README.md`.** Explain exactly what is benchmarked in Underworld3. Identify the published case or analytical solution, cite its source and relevant follow-up publications, and document assumptions specific to this implementation.
-- [ ] **Show the complete workflow.** Document how to install, run, plot, and test the demo. Show the expected result and explain the pass tolerance. Walk through adapting the example and setting up tests, GitHub Actions, and badges in a contributor’s own repository.
+- [x] **Use 1D Darcy flow as the worked example.** Reuse the benchmark’s numerical setup so the demo and catalog entry stay in sync. Include the files needed to run the model, regenerate its comparison figure, and run pytest.
+- [x] **Write `demo/README.md`.** Explain exactly what is benchmarked in Underworld3. Identify the published case or analytical solution, cite its source and relevant follow-up publications, and document assumptions specific to this implementation.
+- [x] **Show the complete workflow.** Document how to install, run, plot, and test the demo. Show the expected result and explain the pass tolerance. Walk through adapting the example and setting up tests, GitHub Actions, and badges in a contributor’s own repository.
 
 ## 3. Improve navigation and contributor guides
 
-- [ ] **Rewrite the root `README.md`** around Underworld3’s **Getting Started**, **Advanced Usage**, and **Developer Documentation**. Link to official installation instructions and the demo. Provide a catalog grouped by physics, with geometry, reference, and validation status for each case. [Underworld3 documentation](https://underworld3.readthedocs.io/en/latest/)
-- [ ] **Write `docs/advanced/running-benchmarks.md`.** Explain full-resolution runs, mesh refinement, and MPI. Keep case-specific commands in each case README.
-- [ ] **Write `docs/developer/guides/benchmark-guidelines.md`.** Define what every case must document, including governing equations, geometry, material laws, initial and boundary conditions, resolution, and reference results. For each metric, specify units, where and when it is measured, and a justified tolerance. Include submission and review instructions. Add `CONTRIBUTING.md` if broader guidance is needed.
+- [x] **Rewrite the root `README.md`** around Underworld3’s **Getting Started**, **Advanced Usage**, and **Developer Documentation**. Link to official installation instructions and the demo. Provide a catalog grouped by physics, with geometry, reference, and validation status for each case. [Underworld3 documentation](https://underworld3.readthedocs.io/en/latest/)
+- [x] **Write `docs/advanced/running-benchmarks.md`.** Explain full-resolution runs, mesh refinement, and MPI. Keep case-specific commands in each case README.
+- [x] **Write `docs/developer/guides/benchmark-guidelines.md`.** Define what every case must document, including governing equations, geometry, material laws, initial and boundary conditions, resolution, and reference results. For each metric, specify units, where and when it is measured, and a justified tolerance. Include submission and review instructions. Add `CONTRIBUTING.md` if broader guidance is needed.
 - [ ] **Keep model inputs, reference data, plotting code, and tests with each case.** Generate figures from machine-readable results and record the source of every reference value. Include error versus mesh size where refinement helps establish accuracy. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
 - [ ] **Copy the upstream figure guide** to `docs/developer/guides/uw-line-diagrams.md` after confirming the license covers that file. Preserve attribution, record the upstream revision, verify links and assets, and link to it from the benchmark guidelines. [Underworld3 figure guide](https://github.com/underworldcode/underworld3/blob/development/docs/developer/guides/uw-line-diagrams.md)
 
@@ -67,5 +69,5 @@ UW3-benchmarks/
 
 ## 5. Add repository-wide agent instructions
 
-- [ ] **Write a concise `AGENTS.md`.** Point agents to the relevant guides, tell them to check existing work and verify the active Underworld3 environment, and give commands to test one case or the full fast suite. [Underworld3 agent instructions](https://github.com/underworldcode/underworld3/blob/development/CLAUDE.md) · [ASPECT agent instructions](https://github.com/geodynamics/aspect/blob/main/AGENTS.md)
-- [ ] **Require numerical pytest coverage for every benchmark.** Agents must add or update checks for each case they change, justify changes to model assumptions, reference values, or tolerances, and report the exact Underworld3 revision, commands run, results, and checks still pending.
+- [x] **Write a concise `AGENTS.md`.** Point agents to the relevant guides, tell them to check existing work and verify the active Underworld3 environment, and give commands to test one case or the full fast suite. [Underworld3 agent instructions](https://github.com/underworldcode/underworld3/blob/development/CLAUDE.md) · [ASPECT agent instructions](https://github.com/geodynamics/aspect/blob/main/AGENTS.md)
+- [x] **Require numerical pytest coverage for every benchmark.** Agents must add or update checks for each case they change, justify changes to model assumptions, reference values, or tolerances, and report the exact Underworld3 revision, commands run, results, and checks still pending.

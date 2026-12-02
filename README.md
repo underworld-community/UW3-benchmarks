@@ -1,42 +1,53 @@
-# A community repository for Underworld3 benchmark models.
+# Underworld3 Benchmarks
 
-Try them on mybinder now [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/julesghub/UW3-benchmarks/dev) 
+Community benchmarks for checking Underworld3 models against analytical solutions, published results, and other geodynamics codes. Each migrated case documents its comparison, run commands, and numerical checks.
 
- or download the Underworld3 image at https://hub.docker.com/repository/docker/julesg/underworld3/
+## Getting Started
 
-To run the image locally we recommend using either podman or docker, either via the desktop-GUI or command line application.
+Use Underworld3 **v3.2.0** for migrated cases. For a first run, start with the [Darcy flow demo](demo/README.md). It shows how to run a model, compare the computed pressure with an analytical solution, regenerate the figure, and run pytest.
 
-### Desktop GUI applications
- - podman - https://podman-desktop.io/
- - docker - https://www.docker.com/get-started/
-
-### Command line usage
- - podman - https://podman.io/docs/installation
- - docker - https://docs.docker.com/get-docker/
-
-Some ways of running the container via command line. NOTE: In examples `podamn` can be swapped for `docker`
+The upstream [installation guide](https://underworld3.readthedocs.io/en/latest/beginner/installation.html) covers Pixi, containers, and HPC. To install the release with Pixi, clone the tagged Underworld3 source in a separate checkout:
 
 ```bash
-# create a persistent I/O volume to transfer data
-podman volume create uw3_vol
-# run image with jupyterlab on localhost:9999
-podman run -p 9999:8888 -v uw3_vol:/home/jovyan/vol_space underworld3:0.9
-
-# alternative run with an interactive bash prompt (no jupyterlab) and extra volume mount.
-podman run --rm -it \
-            -p 9999:8888 \
-            -v uw3_vol:/home/jovyan/vol_space \
-            -v ${HOME}:/home/jovyan/host \
-            bash
+git clone --branch v3.2.0 https://github.com/underworldcode/underworld3.git
+cd underworld3
+./uw setup
+pixi shell -e runtime
+python -c 'import underworld3 as uw; print(uw.__version__, uw.__file__)'
 ```
 
-Docker management
-```bash
-# see your containers and delete them
-podman ps -a
-podman rm <container_name>
+Choose the **Runtime** environment and answer **No** to adaptive mesh refinement for the demo. In the activated shell, change to your benchmark checkout and follow the demo commands. The release source commit is `561e3829398744a77f6b6c3a78f25437f88eba80`. Record it alongside the environment when reporting a result. See the [run guide](docs/advanced/running-benchmarks.md) for macOS linker troubleshooting and MPI guidance. The repository's Dockerfile still describes the legacy 0.9 environment.
 
-# see your images and delete them
-podman images -a
-podman rmi underworld3:0.9
-```
+### Benchmark catalog
+
+**Migrated** cases have a case directory and numerical pytest checks. See the case README for coverage and tested configurations. **Pending** cases link to the original scripts and have no v3.2.0 validation claim. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
+
+| Physics | Benchmark | Geometry | Reference or comparison | Status |
+| --- | --- | --- | --- | --- |
+| Porous flow | [1D layered Darcy flow](benchmarks/darcy-1d/) | Cartesian; 1D profile in 2D | Piecewise analytical pressure | Migrated |
+| Porous flow and heat transport | [Groundwater and thermal coupling](Working/Cartesian/Ex_GW%2Btemp_Coupling_benchmark.py) | Cartesian | Hydraulic and thermal fields; reference to establish | Pending |
+| Heat transport | [Transient diffusion](Working/Cartesian/Ex_Diffusion_benchmark.py) | Cartesian | Independent 1D numerical solution | Pending |
+| Heat transport | [Advecting hot pipe](Working/Cartesian/Ex_AdvDiff-hot_pipe.py) | Cartesian | Independent numerical 1D transport profile | Pending |
+| Heat transport | [Rotating cone](Working/Cartesian/Ex_AdvDiff_rotatingCone.py) | Cartesian | Tracer or temperature profile after rotation | Pending |
+| Thermal convection | [Blankenbach SLCN convection](Working/Cartesian/Ex_ConvectionSLCN_Cartesian_benchmark.py) | Cartesian | Blankenbach et al.; Nusselt number and velocities | Pending |
+| Thermal convection | [King TALA convection](Working/Cartesian/Ex_Convection_TALA_benchmark.py) | Cartesian | King et al.; convection diagnostics | Pending |
+| Thermal convection | [King EBA variant](WIP/Cartesian/Ex_Convection_EBA_benchmark.py) | Cartesian | King et al.; convection diagnostics | Experimental |
+| Thermal convection | [King TALA variant](WIP/Cartesian/Ex_Convection_TALA_benchmark.py) | Cartesian | King et al.; compare against the pending TALA case | Experimental |
+| Thermal convection | [Bunge annulus convection](Working/Annulus/Ex_Convection_Annulus_benchmark_scaled.py) | Annulus | Bunge et al.; mantle convection regimes | Pending |
+| Thermal convection | [Free-slip boundary experiment](WIP/Annulus/Ex_Convection_FS_Boundary.py) | Annulus | Convection and boundary diagnostics; reference to establish | Experimental |
+| Stokes flow | [SolCx](benchmarks/solcx/) | Cartesian | Analytical SolCx velocity and pressure | Migrated |
+| Stokes flow | [Stokes sinker](Working/Cartesian/Ex_Stokes_Sinker_benchmark.py) | Cartesian | Analytical sinking speed | Pending |
+| Stokes flow | [Sinking block](Working/Cartesian/Ex_stokes_sinkingBlock_benchmark.py) | Cartesian | Gerya and Yuen; planned comparison with ASPECT | Pending |
+| Ice flow | [Ice sheet experiment B](Working/Cartesian/Ex_ice_BM-sachau_expB_2D.py) | Cartesian | Sachau et al.; surface velocity profile | Pending |
+| Deformation | [Slab detachment](Working/Cartesian/Ex_NL_Viscous_slabDetachment.py) | Cartesian | Schmalholz and Glerum et al.; neck width over time | Pending |
+| Deformation | [Spiegelman notch localization](Working/Cartesian/Ex_VP_Spiegelman_Benchmark.py) | Cartesian; Gmsh | Spiegelman et al. and Fraters et al.; strain localization | Pending |
+| Deformation | [Viscoplastic brick](Working/Cartesian/Ex_VP_brick_benchmark.py) | Cartesian | Kaus and Glerum et al.; shear-band angle | Pending |
+| Deformation | [Thrust wedge](WIP/Cartesian/Ex_thrustWedge.py) | Cartesian | UWGeodynamics tutorial; quantitative reference to establish | Experimental |
+
+## Advanced Usage
+
+See [Running benchmarks](docs/advanced/running-benchmarks.md) for full-resolution runs, refinement studies, MPI testing, and interpreting the Stable and Development checks. Use the case README to find the exact reference, numerical tolerance, and supported configurations.
+
+## Developer Documentation
+
+Use the [contributor guide index](docs/developer/index.md) for case layout, reproducible plots, numerical test requirements, and review. The [repository TODO](TODO.md) tracks remaining migrations.

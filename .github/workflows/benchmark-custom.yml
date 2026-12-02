@@ -1,0 +1,26 @@
+name: Benchmark custom Underworld3 revision
+
+on:
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: Benchmark to check
+        type: choice
+        required: true
+        options:
+          - darcy-1d
+          - solcx
+      upstream-ref:
+        description: Branch name or full commit SHA in underworldcode/underworld3
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    uses: ./.github/workflows/benchmark-pytest.yml
+    with:
+      benchmark: ${{ inputs.benchmark }}
+      upstream-ref: ${{ inputs.upstream-ref }}
