@@ -29,16 +29,13 @@ import underworld3 as uw
 
 # ## Benchmark inputs
 #
-# The notebook starts with the original 64-by-64 mesh. Use `(8, 16, 32, 64)`
+# The notebook starts with the original 64-by-64 mesh. Use `"8,16,32,64"`
 # for a refinement study. Each mesh must place the viscosity jump on cell
 # edges. The default forcing has one vertical half-wave in the unit square.
 
 # +
-resolutions = (64,)
-refinement_resolutions = (8, 16, 32, 64)
-eta_left, eta_right = 1.0, 1.0e6
-interface = 0.5
-vertical_mode = 1
+default_resolutions = "64"
+refinement_resolutions = "8,16,32,64"
 iterative = False
 show_plot = False  # Show the optional field views when running on one rank.
 
@@ -53,16 +50,36 @@ if __name__ == "__main__":
 
     legacy = globals().get("legacy", False)
     parser = argparse.ArgumentParser(description="Verify SolCx Stokes flow.")
-    parser.add_argument("--resolution", type=int, nargs="+",
-                        default=resolutions if legacy else refinement_resolutions)
+    parser.add_argument("--resolution", type=int, nargs="+")
     parser.add_argument("--iterative", action="store_true", default=iterative,
                         help="Use the parallel solver configuration on one rank too")
     parser.add_argument("--show-plot", action="store_true", default=show_plot)
     parser.add_argument("--output", type=Path, help="Optional CSV export of error norms")
     parser.add_argument("--figure", type=Path, default=None if legacy else figure_path)
-    args = parser.parse_args()
-    resolutions, iterative, show_plot = args.resolution, args.iterative, args.show_plot
+    # Leave PETSc-style -uw_* options for uw.Params.
+    args, _ = parser.parse_known_args()
+    if not legacy:
+        default_resolutions = refinement_resolutions
+    if args.resolution is not None:
+        default_resolutions = ",".join(str(value) for value in args.resolution)
+    iterative, show_plot = args.iterative, args.show_plot
     csv_path, figure_path = args.output, args.figure
+# -
+
+# +
+params = uw.Params(
+    uw_resolutions=default_resolutions,
+    uw_eta_left=1.0,
+    uw_eta_right=1.0e6,
+    uw_interface=0.5,
+    uw_vertical_mode=1,
+    uw_iterative=iterative,
+    uw_show_plot=show_plot,
+)
+resolutions = tuple(int(value) for value in params.uw_resolutions.split(","))
+eta_left, eta_right = params.uw_eta_left, params.uw_eta_right
+interface, vertical_mode = params.uw_interface, params.uw_vertical_mode
+iterative, show_plot = params.uw_iterative, params.uw_show_plot
 # -
 
 # ## Create the mesh

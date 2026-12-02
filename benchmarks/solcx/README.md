@@ -36,7 +36,9 @@ python -m pytest -q benchmarks/solcx/tests/serial
 Edit the notebook's **Benchmark inputs** cell to choose the mesh resolutions and solver.
 The notebook starts with the original 64-by-64 mesh. The default command-line
 run uses 8, 16, 32, and 64 cells per side.
-From the command line, use `--resolution` (for example, `--resolution 8 16`) and `--iterative`.
+The notebook uses `uw.Params`, so the same settings can be overridden with
+PETSc-style flags such as `-uw_resolutions 8,16` and `-uw_iterative true`.
+The existing `--resolution 8 16` and `--iterative` options are also available.
 Use even resolutions to align the mesh with the viscosity jump. The runner
 passes the errors in memory to `postprocessing/` and saves the convergence
 plot in `output/figures/`. Set `show_plot = True` in the notebook or pass

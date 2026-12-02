@@ -14,7 +14,7 @@ run_model = run_path(str(ROOT / "tests" / "parallel" / "_mpi_runner.py"))["run_m
 
 def test_solcx_velocity_and_pressure_converge(tmp_path):
     figure = tmp_path / "refinement.png"
-    args = ["--resolution", "8", "16", "--figure", str(figure)]
+    args = ["-uw_resolutions", "8,16", "--figure", str(figure)]
     data = run_model("solcx", "benchmark_scripts/solcx_model.py", args, tmp_path, ranks=1)
 
     assert data["resolution"].tolist() == [8, 16]
