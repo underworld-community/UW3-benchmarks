@@ -1,3 +1,25 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Annulus with a free-slip outer wall
+#
+# Compare tangential flow at the outer surface with the no-slip configuration.
+# The example uses fixed boundaries, a coarse mesh, and one time step.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Experimental fixed-boundary thermal convection in a circular annulus."""
 
 import argparse
@@ -126,8 +148,28 @@ def solve(cell_size=0.075, rayleigh=1.0e6, steps=1, boundary="top-free-slip",
                     "annulus", "tracers", step, swarmVars=[layer], outputPath=str(checkpoint_dir),
                 )
     return result
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# cell_size = 0.2
+# rayleigh = 1000.0
+# boundary = 'top-free-slip'
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# diagnostics = solve(cell_size=cell_size, rayleigh=rayleigh, boundary=boundary)
+# diagnostics[-1]
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell-size", type=float, default=0.075)
@@ -150,7 +192,9 @@ def main():
             writer.writerows(rows)
         last = rows[-1]
         print(f"Completed {args.steps} steps. Outer wall radial speed RMS: {last['outer_radial_speed_rms']:.4g}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

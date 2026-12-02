@@ -1,3 +1,40 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # SolCx Stokes benchmark
+#
+# Compare the velocity and pressure fields across the lateral viscosity jump
+# with the analytical SolCx solution. Use even mesh resolutions so the mesh
+# aligns with the interface.
+#
+# See the [case README](../README.md) for the reference and validation scope.
+
+# ## Notebook location
+#
+# Run from the script directory or the repository root.
+
+# + tags=["active-ipynb"]
+# from pathlib import Path
+#
+# notebook_path = Path.cwd() / 'solcx_model.py'
+# if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmarks/solcx/benchmark_scripts/solcx_model.py'
+# notebook_path = notebook_path.resolve(strict=True)
+# __file__ = str(notebook_path)
+# -
+
+# ## Model and numerical setup
+
+# +
 """SolCx: free-slip Stokes flow with a sharp viscosity jump."""
 
 import argparse
@@ -77,8 +114,37 @@ def solve(resolution: int, *, iterative: bool = False) -> SolCxErrors:
         exact.error("velocity", velocity, norm="integral"),
         float(pressure_error),
     )
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# resolutions = (8, 16)
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# errors = [solve(resolution) for resolution in resolutions]
+# errors
+# -
+
+# ## Comparison figure
+
+# + tags=["active-ipynb"]
+# from IPython.display import Image, display
+#
+# figure = CASE / 'output' / 'figures' / 'refinement.png'
+# plot_errors = run_path(str(CASE / 'postprocessing' / 'solcx_plot.py'))['plot_errors']
+# plot_errors([asdict(error) for error in errors], figure)
+# display(Image(filename=str(figure)))
+# -
+
+# ## Command-line entry point
+
+# +
 def main(*, legacy=False) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "solcx.toml")
@@ -123,7 +189,9 @@ def main(*, legacy=False) -> None:
             plot_errors = run_path(str(CASE / "postprocessing" / "solcx_plot.py"))["plot_errors"]
             plot_errors(rows, args.figure)
             print(f"Wrote {args.figure}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

@@ -1,3 +1,25 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Hot-pipe advection and diffusion
+#
+# Compare a transported temperature anomaly with the finite-interval reference.
+# The example uses a velocity and diffusivity that make the advective shift visible.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Advect and diffuse a hot band in a square with fixed wall temperatures."""
 
 import argparse
@@ -52,8 +74,31 @@ def solve(resolution=32, velocity=1 / 64, diffusivity=1.0, time=0.02, max_dt=0.0
     numerical = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
     exact = reference_temperature(y, time, velocity, diffusivity)
     return y, numerical, exact
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# resolution = 24
+# velocity = 1.0
+# diffusivity = 0.05
+# final_time = 0.12
+# max_dt = 0.015
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# y, numerical, reference = solve(resolution, velocity, diffusivity, final_time, max_dt)
+# print(f'Maximum temperature error: {np.max(np.abs(numerical - reference)):.6g}')
+# print(f'Numerical peak location: {y[np.argmax(numerical)]:.6g}')
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=32, help="Cells in each direction")
@@ -80,7 +125,9 @@ def main():
             header="y,temperature_underworld3,temperature_exact", comments="",
         )
         print(f"Time: {args.time:g}; maximum absolute temperature error: {np.max(np.abs(numerical - exact)):.4g}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

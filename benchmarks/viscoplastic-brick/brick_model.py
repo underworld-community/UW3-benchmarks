@@ -1,3 +1,27 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Viscoplastic brick compression
+#
+# Inspect the flux balance and strain-rate profile around a weak brick. Start
+# with the linear check before exploring the friction-angle variants.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """Viscoplastic compression around a weak brick in a 40 km by 10 km box."""
 
 import argparse
@@ -109,7 +133,27 @@ def solve_brick(resolution=32, friction_angles=(0, 5, 10, 15, 20, 25, 30), *, li
         }
         yield metrics, np.column_stack((x * HEIGHT_METRES / 1_000, lower * STRAIN_RATE, upper * STRAIN_RATE))
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# resolution = 16
+# linear_only = True
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# results = list(solve_brick(resolution=resolution, linear_only=linear_only))
+# metrics, profile = results[-1]
+# metrics
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=32, help="Elements along height")
@@ -145,6 +189,6 @@ def main():
             writer.writeheader()
             writer.writerows(rows)
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

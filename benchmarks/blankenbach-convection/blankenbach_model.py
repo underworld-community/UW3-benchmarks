@@ -1,3 +1,27 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Blankenbach convection, case 1a
+#
+# Examine boundary Nusselt numbers and RMS velocity for thermal convection.
+# Zero initial perturbation gives a conductive reference with unit Nusselt number.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """Blankenbach case 1a: isoviscous thermal convection at Rayleigh number 10,000."""
 
 import argparse
@@ -65,7 +89,27 @@ def solve(resolution=16, *, steps=5, perturbation=0.1, steady_tolerance=None):
                 break
     return np.array(results)
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# resolution = 6
+# steps = 2
+# perturbation = 0.0
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# history = solve(resolution, steps=steps, perturbation=perturbation)
+# history
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=16)
@@ -81,6 +125,6 @@ def main():
                    header="time,nusselt_top,nusselt_bottom,rms_velocity")
         print(f"Steps: {len(result)}. Last row: {result[-1]}")
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

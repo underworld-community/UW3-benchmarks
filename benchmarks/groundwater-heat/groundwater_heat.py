@@ -1,3 +1,25 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Groundwater flow and steady heat transport
+#
+# Compare vertical Darcy flux and steady temperature with the analytical
+# uniform-column solution. Use the two-material variant to inspect the layer contrast.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Steady heat transport driven by a pressure gradient in a porous box."""
 
 import argparse
@@ -55,8 +77,27 @@ def solve(resolution=40, *, uniform=False):
             points, temp, column_reference, flux, np.full_like(depth, expected_flux), projected_flux,
         )))
     return np.vstack(columns)
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# resolution = 10
+# uniform = True
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# profile = solve(resolution, uniform=uniform)
+# profile[::20]
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=40, help="Elements in the vertical direction")
@@ -70,7 +111,9 @@ def main():
         np.savetxt(args.output, profile, delimiter=",", comments="",
                    header=("x,y,temperature,reference_1d_temperature,vertical_flux,"
                            "exact_vertical_flux,projected_vertical_flux"))
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

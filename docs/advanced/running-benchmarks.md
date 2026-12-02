@@ -39,6 +39,10 @@ python -m pytest -q benchmarks/darcy_1d
 
 For a full case or mesh-refinement study, select the resolutions documented in the case README. Use a separate output directory or file name per run. Record the case variant, mesh size, solver options, benchmark commit, Underworld3 revision, and MPI rank count. Plot the numerical error against mesh size and compare with the expected convergence rate where the reference defines one.
 
+## Run interactively
+
+With Jupytext enabled in Jupyter, open the benchmark's `.py` file as a notebook and select the Underworld3 kernel. Run the cells in order, then edit the inputs and rerun the comparison. Use the script directory or repository root as the notebook working directory and keep generated outputs local. [Jupytext notebook formats](https://jupytext.org/formats/scripts/)
+
 ## MPI
 
 Use the MPI launcher from the activated environment. Follow the case README for a parallel invocation and an appropriate comparison against serial results. Establish that a case gathers or reduces quantities across all ranks before treating a reported value as global. A passing serial test alone establishes serial coverage.

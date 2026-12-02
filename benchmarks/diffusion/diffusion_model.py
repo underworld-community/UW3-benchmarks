@@ -1,3 +1,24 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Transient diffusion of a warm strip
+#
+# Compare a diffusing warm strip with the bounded-domain sine-series temperature solution.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Diffuse a warm horizontal strip between two fixed-temperature walls."""
 
 import argparse
@@ -55,8 +76,28 @@ def solve(resolution=64, *, final_time=0.005, steps=20):
         uw.function.global_evaluate(temperature.sym[0], points)
     ).reshape(-1)
     return np.column_stack((samples, numerical, exact_temperature(samples, final_time)))
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# resolution = 20
+# final_time = 0.005
+# steps = 20
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# profile = solve(resolution=resolution, final_time=final_time, steps=steps)
+# print(f'Maximum temperature error: {np.max(np.abs(profile[:, 1] - profile[:, 2])):.6g}')
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=64)
@@ -70,7 +111,9 @@ def main():
     if uw.mpi.rank == 0:
         np.savetxt(args.output, data, delimiter=",", header="y,temperature,exact_temperature", comments="")
         print(f"Maximum temperature error: {np.max(np.abs(data[:, 1] - data[:, 2])):.6g}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

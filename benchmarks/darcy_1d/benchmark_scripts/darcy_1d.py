@@ -1,3 +1,40 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Two-layer Darcy flow
+#
+# Compare pressure and vertical flux across a permeability jump with the
+# piecewise analytical solution. Set the permeability representation to
+# `swarm` to try the particle-based variant.
+#
+# See the [case README](../README.md) for the reference and validation scope.
+
+# ## Notebook location
+#
+# Run from the script directory or the repository root.
+
+# + tags=["active-ipynb"]
+# from pathlib import Path
+#
+# notebook_path = Path.cwd() / 'darcy_1d.py'
+# if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmarks/darcy_1d/benchmark_scripts/darcy_1d.py'
+# notebook_path = notebook_path.resolve(strict=True)
+# __file__ = str(notebook_path)
+# -
+
+# ## Model and numerical setup
+
+# +
 """Pressure-driven Darcy flow through two horizontal layers."""
 
 import argparse
@@ -88,8 +125,39 @@ def solve(resolution=20, *, permeability_field="piecewise", mesh_type="simplex",
     return np.column_stack(
         (depth, numerical_pressure, exact_pressure, vertical_flux, np.full_like(depth, float(exact.flux)))
     )
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# settings = read_inputs(CASE / 'model_inputs' / 'darcy.toml')
+# permeability_field = 'piecewise'
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# profile = solve(**settings, permeability_field=permeability_field)
+# print(f'Maximum pressure error: {np.max(np.abs(profile[:, 1] - profile[:, 2])):.6g}')
+# -
+
+# ## Comparison figure
+
+# + tags=["active-ipynb"]
+# from IPython.display import SVG, display
+#
+# figure = CASE / 'output' / 'figures' / 'darcy_profile.svg'
+# figure.parent.mkdir(parents=True, exist_ok=True)
+# plot_profile = run_path(str(CASE / 'postprocessing' / 'plot_darcy_1d.py'))['plot_profile']
+# plot_profile(profile, figure)
+# display(SVG(filename=str(figure)))
+# -
+
+# ## Command-line entry point
+
+# +
 def main(*, legacy=False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, default=None if legacy else CASE / "model_inputs" / "darcy.toml")
@@ -127,7 +195,9 @@ def main(*, legacy=False):
             args.figure.parent.mkdir(parents=True, exist_ok=True)
             plot_profile(data, args.figure)
             print(f"Wrote {args.figure}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

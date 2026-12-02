@@ -1,3 +1,42 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Stokes sinker
+#
+# Track the initial sinking speed of a dense inclusion. The equal-viscosity
+# variant has a bounded-domain reference for comparison.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Notebook location
+#
+# Run from the script directory or the repository root.
+
+# %% tags=["active-ipynb"]
+# import sys
+# from pathlib import Path
+#
+# notebook_path = Path.cwd() / 'stokes_sinker_model.py'
+# if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmarks/stokes-sinker/stokes_sinker_model.py'
+# notebook_path = notebook_path.resolve(strict=True)
+# sys.path.insert(0, str(notebook_path.parent))
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """Track a dense circular inclusion settling in a bounded 2D Stokes flow."""
 
 import argparse
@@ -111,7 +150,27 @@ def solve(variant: str, resolution: int, steps: int = 1) -> list[SinkerStep]:
         time += dt
     return results
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# variant = 'equal-viscosity'
+# resolution = 24
+# steps = 1
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# history = solve(variant, resolution, steps=steps)
+# history
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", choices=INCLUSION_VISCOSITIES, default="legacy")
@@ -139,6 +198,6 @@ def main() -> None:
                 writer.writeheader()
                 writer.writerows(rows)
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

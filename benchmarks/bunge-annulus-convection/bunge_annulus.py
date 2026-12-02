@@ -1,3 +1,25 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Bunge-inspired mantle convection in an annulus
+#
+# Check the radial temperature against the logarithmic conduction solution,
+# then inspect the heat-flux diagnostics from a short convection run.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Run the repository's Bunge-inspired mantle-convection annulus."""
 
 import argparse
@@ -184,8 +206,30 @@ def simulate(variant=3, boundary="no-slip", cell_size=0.075, steps=31, checkpoin
                     "annulus", "material", step, swarmVars=[material], outputPath=str(checkpoint_dir),
                 )
     return rows
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# conduction_cell_size = 0.2
+# convection_cell_size = 0.25
+# steps = 1
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# max_conduction_error = conduction_error(cell_size=conduction_cell_size)
+# history = simulate(cell_size=convection_cell_size, steps=steps)
+# print(f'Maximum conduction temperature error: {max_conduction_error:.4g} K')
+# history[-1]
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", type=int, choices=tuple(VARIANTS), default=3)
@@ -213,7 +257,9 @@ def main():
             writer.writeheader()
             writer.writerows(rows)
         print(f"Completed {args.steps} steps; top Nusselt number {rows[-1]['upper_nusselt']:.4g}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

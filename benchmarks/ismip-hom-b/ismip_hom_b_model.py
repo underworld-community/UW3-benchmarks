@@ -1,3 +1,27 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # ISMIP-HOM Experiment B
+#
+# Start with the flat Newtonian verification variant. Compare surface velocity
+# and basal shear with the flat-slab references before trying the wavy bed.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """Run a legacy ISMIP-HOM B port or its flat Newtonian verification case."""
 
 import argparse
@@ -176,7 +200,27 @@ def solve(
         result["basal_reference_pa"] = np.full_like(x, reference_stress)
     return result
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# wavelength_km = 5
+# resolution = (8, 8)
+# sample_count = 5
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# profiles = solve('flat-newtonian', wavelength_km, resolution, 'rectangular', sample_count=sample_count)
+# profiles
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", choices=("experiment-b", "flat-newtonian"), default="experiment-b")
@@ -200,6 +244,6 @@ def main() -> None:
                 writer.writerow(result)
                 writer.writerows(zip(*result.values()))
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

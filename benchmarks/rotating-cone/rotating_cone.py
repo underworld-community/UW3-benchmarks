@@ -1,3 +1,25 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Rotating cosine hill
+#
+# Advect a cosine hill through solid-body rotation. Compare the transported
+# profile with the exact hill after a quarter turn.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Model and numerical setup
+
+# +
 """Transport an off-centre cosine hill in a rigidly rotating velocity field."""
 
 import argparse
@@ -44,8 +66,28 @@ def solve(resolution=32, turns=1.0, max_dt=0.06, degree=2):
     numerical = np.asarray(uw.function.global_evaluate(temperature.sym[0], points)).reshape(-1)
     reference = hill(*points.T, time=time)
     return points, numerical, reference
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# resolution = 24
+# turns = 0.25
+# max_dt = 0.08
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# points, numerical, reference = solve(resolution=resolution, turns=turns, max_dt=max_dt)
+# print(f'Maximum temperature error: {np.max(np.abs(numerical - reference)):.6g}')
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resolution", type=int, default=32, help="Inverse of target mesh cell size")
@@ -68,7 +110,9 @@ def main():
         )
         l2_error = np.linalg.norm(numerical - reference) / np.linalg.norm(reference)
         print(f"Turns: {args.turns:g}; relative L2 error against pure rotation: {l2_error:.4g}")
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

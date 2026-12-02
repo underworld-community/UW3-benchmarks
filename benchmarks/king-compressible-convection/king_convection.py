@@ -1,3 +1,27 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # King compressible convection
+#
+# Compare the truncated anelastic liquid approximation (TALA) and extended
+# Boussinesq approximation (EBA). The default example checks the conductive state.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """King compressible-convection case with the TALA or EBA approximation."""
 
 import argparse
@@ -99,7 +123,28 @@ def solve(formulation, resolution=16, *, steps=5, perturbation=0.1):
         ))
     return np.array(results)
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# formulation = 'tala'  # Use 'eba' for the alternate formulation.
+# resolution = 6
+# steps = 2
+# perturbation = 0.0
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# history = solve(formulation, resolution=resolution, steps=steps, perturbation=perturbation)
+# history
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main(default_formulation="tala"):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--formulation", choices=("tala", "eba"), default=default_formulation)
@@ -116,6 +161,6 @@ def main(default_formulation="tala"):
                    header="time,nusselt_top,nusselt_bottom,rms_velocity")
         print(f"{args.formulation.upper()} last row: {series[-1]}")
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

@@ -1,3 +1,42 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Sinking-block Stokes benchmark
+#
+# Measure the initial vertical velocity at the center of an equal-viscosity
+# dense block and compare it with the independent Fourier reference.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Notebook location
+#
+# Run from the script directory or the repository root.
+
+# %% tags=["active-ipynb"]
+# import sys
+# from pathlib import Path
+#
+# notebook_path = Path.cwd() / 'sinking_block_model.py'
+# if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmarks/sinking-block/sinking_block_model.py'
+# notebook_path = notebook_path.resolve(strict=True)
+# sys.path.insert(0, str(notebook_path.parent))
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """Measure initial vertical center velocity of a dense square block."""
 
 import argparse
@@ -108,7 +147,26 @@ def solve(variant: str, resolution: int | None = None) -> SinkingBlockResult:
         abs(numerical - reference) / abs(reference),
     )
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# variant = 'aspect'
+# resolution = 8
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# result = solve(variant, resolution)
+# result
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--variant", choices=CASES, default="legacy")
@@ -136,6 +194,6 @@ def main() -> None:
                 writer.writeheader()
                 writer.writerows(rows)
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()

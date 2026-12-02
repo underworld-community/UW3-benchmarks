@@ -1,3 +1,40 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: light
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# # Spiegelman notch localization
+#
+# Inspect the linear verification stage of compression on a conforming notch
+# mesh. Compare boundary fluxes and inspect the centerline strain-rate profile.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# ## Notebook location
+#
+# Run from the script directory or the repository root.
+
+# + tags=["active-ipynb"]
+# import sys
+# from pathlib import Path
+#
+# notebook_path = Path.cwd() / 'notch_model.py'
+# if not notebook_path.is_file():
+#     notebook_path = Path.cwd() / 'benchmarks/spiegelman-notch/notch_model.py'
+# notebook_path = notebook_path.resolve(strict=True)
+# sys.path.insert(0, str(notebook_path.parent))
+# -
+
+# ## Model and numerical setup
+
+# +
 """Spiegelman notch localization on a conforming two-layer mesh."""
 
 import argparse
@@ -114,8 +151,29 @@ def solve_notch(output, level=2, final_stage="linear"):
         yield metrics, profile
         if stage == final_stage:
             break
+# -
 
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# + tags=["active-ipynb"]
+# mesh_level = 1
+# final_stage = 'linear'
+# output = Path('output') / 'notch_notebook'
+# -
+
+# ## Run and inspect the benchmark
+
+# + tags=["active-ipynb"]
+# results = list(solve_notch(output, level=mesh_level, final_stage=final_stage))
+# metrics, profile = results[-1]
+# metrics
+# -
+
+# ## Command-line entry point
+
+# +
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--level", type=int, choices=MESH_SIZES, default=2)
@@ -138,7 +196,9 @@ def main():
                 writer = csv.DictWriter(stream, fieldnames=metrics)
                 writer.writeheader()
                 writer.writerow(metrics)
+# -
 
-
+# + tags=["active-py"]
 if __name__ == "__main__":
     main()
+# -

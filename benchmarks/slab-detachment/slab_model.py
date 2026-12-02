@@ -1,3 +1,27 @@
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
+
+# %% [markdown]
+# # Slab detachment
+#
+# Compare the initial slab width with the width after the first time step.
+# The short linear run checks initialization and early thinning.
+#
+# See the [case README](README.md) for the reference and validation scope.
+
+# %% [markdown]
+# ## Model and numerical setup
+
+# %%
 """A dense slab necks as it sinks into a less viscous mantle."""
 
 import argparse
@@ -116,7 +140,27 @@ def run_slab(cell_size_km=20, steps=1, *, nonlinear=False):
             particles.advection(velocity.sym, dt, corrector=False, evalf=True)
         elapsed += dt
 
+# %% [markdown]
+# ## Benchmark inputs
+#
+# Edit these values and rerun the following cells to try another configuration.
 
+# %% tags=["active-ipynb"]
+# cell_size_km = 20
+# steps = 1
+# nonlinear = False
+
+# %% [markdown]
+# ## Run and inspect the benchmark
+
+# %% tags=["active-ipynb"]
+# diagnostics = list(run_slab(cell_size_km, steps, nonlinear=nonlinear))
+# diagnostics
+
+# %% [markdown]
+# ## Command-line entry point
+
+# %%
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cell-size-km", type=float, default=20)
@@ -138,6 +182,6 @@ def main():
             writer.writerows(rows)
         print(f"Wrote {args.output}")
 
-
+# %% tags=["active-py"]
 if __name__ == "__main__":
     main()
