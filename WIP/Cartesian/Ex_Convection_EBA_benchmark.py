@@ -6,5 +6,5 @@ from runpy import run_path
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[2]
-    model = root / "benchmarks" / "king_compressible_convection" / "benchmark_scripts" / "king_convection.py"
-    run_path(str(model))["main"](default_formulation="eba")
+    model = root / "benchmarks" / "king_compressible_convection" / "benchmark_scripts" / "king_convection_eba.py"
+    run_path(str(model), run_name="__main__")

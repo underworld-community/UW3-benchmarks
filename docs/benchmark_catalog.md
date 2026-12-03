@@ -4,7 +4,30 @@ Start with the [self-contained Darcy demo](../benchmarks/demo/README.md) to run 
 
 See the [live test badges and workflow reports](../README.md#test-results) for the latest Stable and Development serial suites. Each run summary lists pytest results per case.
 
-**Migrated** cases have a case directory and numerical pytest checks. **Partial** means a verification variant passed and the named scientific comparison is still pending. See each case README for tested configurations. **Experimental** cases also lack an agreed validation baseline or have unresolved model questions.
+**Migrated** describes the case layout and existing numerical checks.
+**Partial** means an earlier verification variant passed and a scientific
+comparison is still pending. **Experimental** marks cases with unresolved
+model questions or baselines. These labels describe historical coverage. See
+the test status below for the current scripts.
+
+## Current test status
+
+Darcy and SolCx passed targeted serial and MPI checks on the draft PR.
+The restored notebook scripts for the cases below need their serial test
+entry points reconnected. The existing tests record the numerical comparisons
+to preserve when contributors update their cases.
+
+| Cases | Test entry points to reconnect |
+| --- | --- |
+| Annulus free slip, Blankenbach convection, diffusion, groundwater heat, hot pipe, ISMIP-HOM B, King convection, rotating cone, sinking block, Stokes sinker | `solve` |
+| Bunge annulus convection | `simulate`, `conduction_error` |
+| Slab detachment | `run_slab` |
+| Spiegelman notch | `solve_notch` |
+| Viscoplastic brick | `solve_brick` |
+
+The archived thrust-wedge case still needs an agreed quantitative reference.
+
+## Cases
 
 | Physics | Benchmark | Geometry | Reference or comparison | Status |
 | --- | --- | --- | --- | --- |

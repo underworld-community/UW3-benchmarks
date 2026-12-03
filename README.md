@@ -92,12 +92,12 @@ git commit -m "Add my_benchmark benchmark"
 git push -u origin add_my_benchmark
 ```
 
-On GitHub, open a pull request from your fork's new branch and complete the checklist. The **Benchmark submission** job summary reports missing files and test failures.
+On GitHub, open a pull request from your fork's new branch and complete the checklist. Check the layout locally using the [structure-only check](CONTRIBUTING.md#check-the-layout-without-running-the-model). The **Benchmark submission** job summary reports missing files and test failures.
 
 If you use the GitHub CLI, sign in with `gh auth login` if needed. Open the PR with the following command and fill in the checklist when prompted.
 
 ```bash
-gh pr create --repo gthyagi/UW3-benchmarks --head YOUR_GITHUB_USERNAME:add_my_benchmark \
+gh pr create --repo underworld-community/UW3-benchmarks --head YOUR_GITHUB_USERNAME:add_my_benchmark \
   --title "Add my_benchmark benchmark" --template .github/pull_request_template.md
 ```
 

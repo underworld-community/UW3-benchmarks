@@ -152,13 +152,18 @@ def run_pytest(root, files, pytest_command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True, help="Base commit to compare with the checked-out HEAD")
-    parser.add_argument("--plan", action="store_true", help="Print whether the Stable runtime is needed")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--plan", action="store_true", help="Print whether the Stable runtime is needed")
+    mode.add_argument("--structure-only", action="store_true", help="Check tracked files without starting pytest")
     parser.add_argument("--summary", type=Path, help="Append the validation result to a GitHub Actions summary")
     parser.add_argument("pytest_command", nargs=argparse.REMAINDER, help="Pytest command after --")
     args = parser.parse_args()
     pytest_command = args.pytest_command
     if pytest_command[:1] == ["--"]:
         pytest_command = pytest_command[1:]
+
+    if args.structure_only and pytest_command:
+        parser.error("--structure-only does not take a pytest command.")
 
     new, renames, hdf5_paths = inspect_changes(args.base)
     cases = {name: inspect_case(Path("benchmarks") / name, files) for name, files in new.items()}
@@ -179,7 +184,9 @@ def main():
         lines.extend(f"  ERROR: {error}" for error in errors)
         failed |= bool(errors)
         for suite, paths in suites.items():
-            if paths:
+            if paths and args.structure_only:
+                lines.append(f"  {suite} test files: {len(paths)} (execution deferred).")
+            elif paths:
                 if pytest_command:
                     result, passed = run_pytest(root, paths, pytest_command)
                 else:
@@ -192,7 +199,8 @@ def main():
 
     # Keep contributor-controlled paths inside the fenced report, including paths with line breaks.
     safe_lines = [ascii(line)[1:-1].replace("`", r"\x60") for line in lines]
-    title = "Benchmark submission failed" if failed else "Benchmark submission passed"
+    subject = "Benchmark structure" if args.structure_only else "Benchmark submission"
+    title = f"{subject} {'failed' if failed else 'passed'}"
     report = f"## {title}\n\n```text\n" + "\n".join(safe_lines).rstrip() + "\n```\n"
     print(report)
     if args.summary:

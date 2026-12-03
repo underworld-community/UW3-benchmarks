@@ -41,7 +41,7 @@ For a full case or mesh-refinement study, select the resolutions documented in t
 
 ## Run interactively
 
-With Jupytext enabled in Jupyter, open the benchmark's `.py` file as a notebook and select the Underworld3 kernel. Run the cells in order, then edit the inputs and rerun the comparison. Use the script directory or repository root as the notebook working directory and keep generated outputs local. [Jupytext notebook formats](https://jupytext.org/formats/scripts/)
+With Jupytext enabled in Jupyter, open the benchmark's `.py` file as a notebook and select the Underworld3 kernel. Run the cells in order, then edit the inputs and rerun the comparison. Use the working directory specified in the case README and keep generated outputs local. Darcy uses its `benchmark_scripts/` directory so `../output/` resolves inside the case. [Jupytext notebook formats](https://jupytext.org/formats/scripts/)
 
 ## MPI
 

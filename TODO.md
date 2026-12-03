@@ -43,7 +43,15 @@ UW3-benchmarks/
 
 All 17 benchmark cases and the demo use the standard folder layout. The 19 original `Working/` and `WIP/` entry points remain available. The [benchmark catalog](docs/benchmark_catalog.md) records verified and pending comparisons.
 
-## Verified results
+## Current implementation status
+
+- [x] **Provide a structure-only submission check.** Report missing folders, files, test names, and committed outputs without starting a benchmark or pytest.
+- [x] **Document reference and refinement reporting.** The benchmark guidelines specify provenance, units, error metrics, and the information needed to regenerate a figure.
+- [x] **Restore paths for the ASPECT helper and King launchers.** The ASPECT workflow points to its existing comparison helper. The King launchers point to the restored TALA and EBA notebook scripts.
+- [ ] **Reconnect the remaining serial tests.** The [catalog](docs/benchmark_catalog.md#current-test-status) lists the cases whose test entry points need contributor updates.
+- [ ] **Reconcile the full draft with upstream.** The draft PR has overlapping paths with upstream `main`.
+
+## Verified results from earlier commits
 
 The full suites at benchmark commit `cb17a9b4e93ea50d0892547cc71e3627ba19a673` each reported **24 passed, 0 failed, 1 skipped**. The thrust-wedge check skipped because its legacy yield law and quantitative reference are unresolved.
 
@@ -83,7 +91,7 @@ The equal-viscosity sinking-block comparison passed at 32 and 64 cells per side.
 
 ## 4. Test every benchmark and display compatibility results
 
-- [x] **Add named serial pytest checks.** The headless suite collects a check for every case. Keep full-resolution, refinement, and MPI runs separately runnable.
+- [x] **Add named serial pytest files.** Each case has a check file. See the current implementation status for restored scripts whose test entry points still need updating. Keep full-resolution, refinement, and MPI runs separately runnable.
 - [ ] **Complete quantitative test coverage.** Replace the thrust-wedge skip once the reference is established. Extend verification tests to cover outstanding published comparisons. Include the measured value, reference value, and tolerance in numerical failure messages. [ASPECT testing guide](https://aspect-documentation.readthedocs.io/en/latest/user/extending/testing/running-tests.html)
 - [x] **Stable for routine checks.** Use the latest stable release for routine local work. Stable CI runs the fast suite on pull requests, relevant default-branch pushes, and on demand using a pinned Underworld3 release and commit. To reproduce a CI result locally, use the revision recorded in that run.
 - [x] **Development for compatibility.** Run the same fast suite on upstream `development` weekly and on demand. Record the resolved commit for each run. Use failures to flag upcoming compatibility issues while keeping them advisory for merges.

@@ -32,6 +32,18 @@ Choose an installation method for your Underworld3 version.
 3. From the repository root, run `python -m pytest -q benchmarks/my_benchmark/tests/serial`. If you provide an MPI test, pass its `ptest_*.py` file explicitly to pytest. Otherwise, explain parallel coverage in `tests/parallel/README.md`.
 4. Keep generated figures, reports, and data local. Track only `output/README.md` inside `output/`. Keep `.h5` and `.hdf5` files out of Git and GitHub Actions artifacts.
 
+## Check the layout without running the model
+
+After committing the case, run the structure checker from the repository
+root. Use the target repository's base branch if it differs from `main`.
+
+```sh
+python3 .github/scripts/check_benchmark_submission.py --base main --structure-only
+```
+
+It reports missing directories, files, test filenames, and tracked outputs
+together. The numerical tests can run separately in an Underworld3 environment.
+
 ## Open a pull request
 
 Add your case to the [benchmark catalog](docs/benchmark_catalog.md). Stage the case and catalog, then review the staged files. Git includes `output/README.md` and ignores generated files in that directory.

@@ -103,6 +103,6 @@ Linux amd64 support and several GB of free space for the image and build:
 ```bash
 image=ghcr.io/geodynamics/aspect@sha256:dab9d2aaed59782cc9e5b12a10a04c5f65f15c04db7764a2d2a4aa938910892a
 docker run --rm --platform linux/amd64 --network none \
-  --mount "type=bind,source=$(pwd)/benchmarks/sinking_block/benchmark_scripts/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
+  --mount "type=bind,source=$(pwd)/benchmarks/sinking_block/postprocessing/aspect_compare.sh,target=/tmp/aspect_compare.sh,readonly" \
   "$image" bash /tmp/aspect_compare.sh
 ```

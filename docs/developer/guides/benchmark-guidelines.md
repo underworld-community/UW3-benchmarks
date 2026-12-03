@@ -12,6 +12,24 @@ A benchmark tests a specific numerical claim. Give each case a stable name and a
 
 For a mesh refinement study, report the metric and error at each mesh size and compare the trend with the expected order when it is known. Include the full study separately from the fast test. ASPECT's Blankenbach case illustrates how reference data, diagnostics, and convergence plots fit together. [ASPECT Blankenbach benchmark](https://aspect-documentation.readthedocs.io/en/v3.1.0/user/benchmarks/benchmarks/blankenbach/README.html)
 
+## Record references and refinement results
+
+Record the publication, table, figure, or analytical expression that defines
+each reference. For a data file, give its source, units, and any conversion or
+digitization steps. Keep datasets consumed by the model in `model_inputs/`.
+For an analytical reference, record the equation or implementation and the
+parameters used to compute it.
+
+Use these columns when reporting a mesh-refinement study. Put the benchmark
+and Underworld3 revisions, solver options, and MPI rank count next to the table.
+
+| Resolution or cell size | Measured value and units | Reference value | Error | Tolerance |
+| --- | --- | --- | --- | --- |
+| | | | | |
+
+Include the command that regenerates the figure and identify the output file
+it reads. Keep pending runs and missing references explicit in the case README.
+
 ## Naming and pytest
 
 Use underscores between words in new benchmark directory names and Python filenames, for example `darcy_1d/model_inputs/`. Keep existing launcher paths when reorganizing a case.
