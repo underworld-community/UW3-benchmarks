@@ -39,7 +39,8 @@ covers both the coordinate-based and particle-based variants. To run the
 latter, pass `--permeability swarm`.
 
 The [original launcher](../../Working/Cartesian/Ex_Darcy_1D_benchmark.py)
-accepts its existing command-line options. To export a local CSV from the
+also accepts the original PETSc options `-uw_res`, `-uw_k1`, `-uw_k2`,
+`-uw_max_pressure`, and `-uw_interface_y`. To export a local CSV from the
 maintained runner, pass `--output` with a path under `output/`. Pass the CSV
 to [the plot script](postprocessing/plot_darcy_1d.py) to regenerate the figure.
 For a run with a custom layer boundary, pass its value to the plotter with

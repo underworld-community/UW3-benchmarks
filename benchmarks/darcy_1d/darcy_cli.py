@@ -36,6 +36,18 @@ def configure_outputs(params, *, legacy=False):
     # Preserve the bare PETSc flag alongside explicit true/false values.
     if options.hasName("show_plot") and not options.getString("show_plot", ""):
         overrides.setdefault("uw_show_plot", True)
+    if legacy:
+        # The original Working launcher accepted these PETSc names.
+        for old_name, new_name, read_value in (
+            ("res", "resolution", options.getInt),
+            ("k1", "k_upper", options.getReal),
+            ("k2", "k_lower", options.getReal),
+            ("max_pressure", "pressure_drop", options.getReal),
+            ("interface_y", "interface", options.getReal),
+        ):
+            param_name = f"uw_{new_name}"
+            if options.hasName(old_name) and not options.hasName(new_name):
+                overrides.setdefault(param_name, read_value(old_name, getattr(params, param_name)))
     for name, value in overrides.items():
         setattr(params, name, value)
     if figure_path is not None and mpi.rank == 0:

@@ -1,5 +1,7 @@
 from pathlib import Path
 from runpy import run_path
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -31,3 +33,21 @@ def test_two_layer_darcy_flux_matches_analytical_solution(gravity, tmp_path):
     np.testing.assert_array_equal(np.sign(data["exact_vertical_flux"]), np.sign(0.5 - gravity))
     np.testing.assert_allclose(data["vertical_flux"][interior],
                                data["exact_vertical_flux"][interior], rtol=0.01, atol=0)
+
+
+def test_legacy_darcy_launcher_accepts_original_parameters(tmp_path, monkeypatch):
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    launcher = ROOT / "Working" / "Cartesian" / "Ex_Darcy_1D_benchmark.py"
+    result = subprocess.run(
+        [
+            sys.executable, str(launcher), "--mesh", "quad", "-uw_res", "8",
+            "-uw_k1", "2", "-uw_k2", "0.001", "-uw_max_pressure", "0.6",
+            "-uw_interface_y", "-0.5",
+        ],
+        cwd=tmp_path, check=True, capture_output=True, text=True, timeout=180,
+    )
+    assert "Structured box element resolution 8 8" in result.stdout
+    data = np.genfromtxt(tmp_path / "darcy-profile.csv", delimiter=",", names=True)
+    expected_flux = 0.6 / (0.5 / 0.001 + 0.5 / 2)
+    np.testing.assert_allclose(data["exact_vertical_flux"], expected_flux, rtol=1e-12)
+    np.testing.assert_allclose(data["pressure"], data["exact_pressure"], atol=1e-2, rtol=0)
