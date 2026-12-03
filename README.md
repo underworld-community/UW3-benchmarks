@@ -1,5 +1,8 @@
 # A community repository for Underworld3 benchmark models.
 
+See the [two-layer Darcy benchmark](benchmarks/darcy_1d/README.md) for the notebook,
+analytical comparison, and serial and MPI tests.
+
 Try them on mybinder now [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/julesghub/UW3-benchmarks/dev) 
 
  or download the Underworld3 image at https://hub.docker.com/repository/docker/julesg/underworld3/
