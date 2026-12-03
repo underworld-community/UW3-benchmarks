@@ -6,6 +6,8 @@
 ### allow some file types in some dirs
 *.vtk
 *.h5
+*.hdf5
+darcy-profile.csv
 !/Data/*.h5
 *.msh
 *.xdmf
